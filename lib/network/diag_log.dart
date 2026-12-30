@@ -33,7 +33,6 @@ class DiagLog {
   static bool _dirty = false;
   static bool _uploading = false;
   static DateTime? _lastUpload;
-  static Timer? _timer;
 
   static void install() {
     if (_installed || _key.isEmpty) return;
@@ -53,7 +52,7 @@ class DiagLog {
         scheduleUpload(const Duration(seconds: 5));
       }
     });
-    _timer = Timer.periodic(const Duration(minutes: 3), (_) {
+    Timer.periodic(const Duration(minutes: 3), (_) {
       if (_dirty) unawaited(uploadNow());
     });
   }
