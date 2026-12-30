@@ -47,8 +47,14 @@ class EchHttpClient extends http.BaseClient {
         uri.host == '127.0.0.1') {
       return _plain.send(request);
     }
-    // Tests install HttpOverrides to fake image responses; honour them
-    // instead of doing real ECH requests. Production sets no overrides.
+    // Tests install HttpOverrides to fake image responses, or a zone
+    // client via runWithClient; honour both instead of doing real ECH
+    // requests. Production sets neither: http.Client() is an IOClient
+    // there, and no overrides are installed.
+    final zoned = http.Client();
+    if (zoned is! IOClient) {
+      return zoned.send(request);
+    }
     if (HttpOverrides.current != null) {
       return IOClient().send(request);
     }

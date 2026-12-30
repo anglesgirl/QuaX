@@ -44,6 +44,24 @@ class _FakeRequest implements HttpClientRequest {
   @override
   final HttpHeaders headers = _FakeHeaders();
 
+  // Set by IOClient (the ECH image provider fetches through it in tests)
+  @override
+  bool followRedirects = true;
+
+  @override
+  int maxRedirects = 5;
+
+  @override
+  int contentLength = -1;
+
+  @override
+  bool persistentConnection = true;
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await stream.drain<void>();
+  }
+
   @override
   Future<HttpClientResponse> close() async => _FakeResponse();
 
@@ -52,6 +70,9 @@ class _FakeRequest implements HttpClientRequest {
 }
 
 class _FakeHeaders implements HttpHeaders {
+  @override
+  void forEach(void Function(String name, List<String> values) action) {}
+
   @override
   void add(String name, Object value, {bool preserveHeaderCase = false}) {}
 
@@ -71,6 +92,18 @@ class _FakeResponse extends Stream<List<int>> implements HttpClientResponse {
 
   @override
   HttpClientResponseCompressionState get compressionState => HttpClientResponseCompressionState.notCompressed;
+
+  @override
+  final HttpHeaders headers = _FakeHeaders();
+
+  @override
+  bool get isRedirect => false;
+
+  @override
+  bool get persistentConnection => false;
+
+  @override
+  String get reasonPhrase => 'OK';
 
   @override
   StreamSubscription<List<int>> listen(void Function(List<int> event)? onData,
