@@ -1,5 +1,11 @@
 [
   {
+    "version": "5.0.9",
+    "notes": [
+      "Login page now reports its own JS errors and render state to the diagnostic log when it stays black, and the runtime URL rewrite no longer touches anchor elements the X web app manages itself"
+    ]
+  },
+  {
     "version": "5.0.8",
     "notes": [
       "Login page now opens on the real /i/flow/login path instead of a prefixed one the X web app treated as not found",

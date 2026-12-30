@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
+import 'diag_log.dart';
 import 'ech_http_client.dart';
 
 final _log = Logger('ECH login proxy');
@@ -120,6 +121,19 @@ class EchLoginProxy {
   }
 
   Future<void> _handle(HttpRequest request) async {
+    // Page-side diagnosis beacon from the injected script: JS errors,
+    // console output and DOM state. Resources can all return 200 while
+    // the SPA still renders nothing (device 2026-12-31, black 32s),
+    // and only the page itself can say why. Never forwarded upstream.
+    if (request.uri.path == '/__quax_diag') {
+      final body = await request.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      final text = utf8.decode(body, allowMalformed: true);
+      _log.warning('Login page diag: ${text.length > 2000 ? text.substring(0, 2000) : text}');
+      unawaited(DiagLog.uploadNow(force: true));
+      request.response.statusCode = HttpStatus.noContent;
+      await request.response.close();
+      return;
+    }
     final upstream = upstreamUri(request.uri);
     if (upstream == null) {
       await _fail(request, HttpStatus.forbidden, 'Host not allowed');
@@ -369,7 +383,7 @@ function rewrite(u){
 var origFetch=window.fetch;
 if(origFetch){window.fetch=function(input,init){
   if(typeof input==='string'){input=rewrite(input);}
-  else if(input&&input.url){var r=rewrite(input.url);if(r!==input.url)input=new Request(r,input);}
+  else if(input&&input.url){var r=rewrite(input.url);if(r!==input.url){try{input=new Request(r,input);}catch(e){input=r;}}}
   return origFetch.call(this,input,init);
 };}
 var origOpen=XMLHttpRequest.prototype.open;
@@ -382,6 +396,8 @@ function fixAttrs(root){
   if(!root||root.nodeType!==1)return;
   var els=[root].concat(Array.prototype.slice.call(root.querySelectorAll?root.querySelectorAll('[src],[href],[action]'):[]));
   els.forEach(function(el){
+    var tag=(el.tagName||'').toLowerCase();
+    if(tag==='a')return;
     ['src','href','action'].forEach(function(attr){
       var v=el.getAttribute&&el.getAttribute(attr);
       if(v){var r=rewrite(v);if(r!==v)el.setAttribute(attr,r);}
@@ -412,6 +428,39 @@ if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){
 // not count as content. Red only at 25s: with every chunk a fresh
 // TLS handshake the splash legitimately sat past 13s on device
 // while resources were still arriving (none had failed).
+var diagQueue=[];
+function diag(kind,msg){
+  try{
+    var line=kind+': '+String(msg).slice(0,500);
+    if(diagQueue.indexOf(line)>=0)return;
+    diagQueue.push(line);
+    if(navigator.sendBeacon)navigator.sendBeacon(ORIGIN+'/__quax_diag',line);
+  }catch(e){}
+}
+window.addEventListener('error',function(e){
+  if(e&&(e.message||e.filename))diag('jserror',(e.message||'')+' @ '+(e.filename||'')+':'+(e.lineno||''));
+},true);
+window.addEventListener('unhandledrejection',function(e){
+  var r=e&&e.reason;diag('unhandledrejection',(r&&(r.stack||r.message))||r);
+});
+['error','warn'].forEach(function(level){
+  var orig=console[level];
+  console[level]=function(){
+    try{diag('console.'+level,Array.prototype.map.call(arguments,function(a){
+      return (a&&a.stack)||String(a);}).join(' '));}catch(e){}
+    return orig&&orig.apply(console,arguments);
+  };
+});
+var diagTicks=0;
+var diagTimer=setInterval(function(){
+  diagTicks+=1;
+  var root=document.getElementById('react-root');
+  var text=(document.body&&document.body.innerText||'').trim();
+  diag('dom','t='+diagTicks*5+'s path='+location.pathname+' ready='+document.readyState
+    +' textLen='+text.length+' rootChildren='+(root?root.childElementCount:-1)
+    +' bodyChildren='+(document.body?document.body.childElementCount:-1));
+  if(text.length>40||diagTicks>=12)clearInterval(diagTimer);
+},5000);
 var failed=[];
 window.addEventListener('error',function(e){
   var t=e&&e.target;
