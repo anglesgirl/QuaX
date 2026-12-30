@@ -16,6 +16,7 @@ import 'package:quax/subscriptions/users_model.dart';
 import 'package:quax/ui/image_skeleton.dart';
 import 'package:provider/provider.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:quax/network/ech_image.dart';
 
 Widget _createUserAvatar(String? uri, double size) {
   if (uri == null) {
@@ -23,9 +24,9 @@ Widget _createUserAvatar(String? uri, double size) {
   } else if (uri.startsWith('assets/')) {
     return Image.asset(uri, width: size, height: size);
   } else {
-    return ExtendedImage.network(
+    return ExtendedImage(
       // TODO: This can error if the profile image has changed... use SWR-like
-      uri.replaceAll('normal', '200x200'),
+      image: EchNetworkImageProvider(uri.replaceAll('normal', '200x200')),
       width: size,
       height: size,
       loadStateChanged: (state) {
@@ -47,9 +48,9 @@ Widget _expandUserAvatar(String? uri, double size) {
   if (uri == null) {
     return SizedBox(width: size, height: size);
   } else {
-    return ExtendedImage.network(
+    return ExtendedImage(
       // TODO: This can error if the profile image has changed... use SWR-like
-      uri.replaceAll('normal', '400x400'),
+      image: EchNetworkImageProvider(uri.replaceAll('normal', '400x400')),
       width: size,
       height: size,
       loadStateChanged: (state) {

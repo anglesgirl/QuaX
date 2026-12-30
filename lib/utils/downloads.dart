@@ -10,6 +10,7 @@ import 'package:quax/ui/errors.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:pref/pref.dart';
+import 'package:quax/network/ech_http_client.dart';
 
 Future<void> downloadUriToPickedFile(BuildContext context, Uri uri, String fileName,
     {required BasePrefService prefs, required Function() onStart, required Function() onSuccess}) async {
@@ -105,7 +106,7 @@ Future<SaveDownload?> pickBatchDestination(BasePrefService prefs) async {
 
 /// Downloads [downloads] one after the other, so a post of 20 media does not flood X. Gives how many were saved.
 Future<int> downloadAll(Iterable<MediaDownload> downloads, SaveDownload save, {http.Client? client}) async {
-  final httpClient = client ?? http.Client();
+  final httpClient = client ?? EchHttpClient();
   try {
     return await downloads.fold<Future<int>>(
       Future.value(0),
@@ -142,7 +143,7 @@ class UnableToSaveMedia {
 }
 
 Future downloadFile(BuildContext context, Uri uri) async {
-  var response = await http.get(uri);
+  var response = await echHttp.get(uri);
   if (response.statusCode == 200) {
     return response.bodyBytes;
   }

@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 
-version: 5.0.0+40000301
+version: 5.0.1+40000302
 
 environment:
   sdk: "3.14.4"
@@ -30,6 +30,9 @@ dependency_overrides:
   # file_picker, share_plus, wakelock_plus, package_info_plus and
   # flutter_secure_storage need win32 6.
   dcli: ^10.0.0
+  # rhttp (ECH) needs freezed_annotation ^3; other deps pin 2.x.
+  # It is annotations only at runtime.
+  freezed_annotation: ^3.0.0
 
 hooks:
   user_defines:
@@ -50,6 +53,14 @@ dependencies:
 
   # API & Networking
   http: ^1.2.1
+  # ECH fork of rhttp (reqwest + rustls + aws-lc-rs HPKE), same pin as
+  # the Venera ECH build. TlsSettings.echConfigList / maxFragmentSize
+  # are fork additions.
+  rhttp:
+    git:
+      url: https://github.com/anglesgirl/rhttp
+      ref: 96ac958c48052a848370f1cf5b2832139c0851c1
+      path: rhttp
   clock: ^1.1.2
   dart_twitter_api: 0.6.0
   html: ^0.15.4

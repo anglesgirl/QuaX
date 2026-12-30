@@ -1,4 +1,5 @@
 part of 'media_grid_item.dart';
+import 'package:quax/network/ech_image.dart';
 
 class VideoGridItem extends MediaGridItem {
   const VideoGridItem({
@@ -16,9 +17,8 @@ class VideoGridItem extends MediaGridItem {
       fit: StackFit.expand,
       alignment: Alignment.center,
       children: [
-        ExtendedImage.network(
-          thumbnailUrl,
-          cache: true,
+        ExtendedImage(
+          image: EchNetworkImageProvider(thumbnailUrl),
           fit: BoxFit.cover,
         ),
         const PosterPlayButton(size: 40),

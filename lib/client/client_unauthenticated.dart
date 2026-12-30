@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:quax/client/chrome.dart';
+import 'package:quax/network/ech_http_client.dart';
 
 String? _guestToken;
 const int _expiresAt = -1;
@@ -34,7 +35,7 @@ Future<String> getToken(Logger log) async {
 
   log.info('Refreshing the X token');
 
-  var response = await http.post(Uri.parse('https://api.x.com/1.1/guest/activate.json'), headers: {
+  var response = await echHttp.post(Uri.parse('https://api.x.com/1.1/guest/activate.json'), headers: {
     'authorization':
         'Bearer AAAAAAAAAAAAAAAAAAAAAGHtAgAAAAAA%2Bx7ILXNILCqkSGIzy6faIHZ9s3Q%3DQy97w6SIrzE7lQwPJEYQBsArEE2fC25caFwRBvAGi456G09vGR',
     ...chromeHeaders,
@@ -58,7 +59,7 @@ Future<String> getToken(Logger log) async {
 Future<http.Response> fetchUnauthenticated(Uri uri, {Map<String, String>? headers, required Logger log}) async {
   log.info('Fetching (unauthenticated) $uri');
 
-  var response = await http.get(uri, headers: {
+  var response = await echHttp.get(uri, headers: {
     ...?headers,
     'authorization':
         'Bearer AAAAAAAAAAAAAAAAAAAAAGHtAgAAAAAA%2Bx7ILXNILCqkSGIzy6faIHZ9s3Q%3DQy97w6SIrzE7lQwPJEYQBsArEE2fC25caFwRBvAGi456G09vGR',

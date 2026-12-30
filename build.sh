@@ -18,7 +18,9 @@ sources() {
   .venv/bin/python generate_icons.py
 
   flutter config --no-analytics
-  flutter pub get --enforce-lockfile
+  # Not --enforce-lockfile: the ECH rhttp dependency is not in the
+  # committed lockfile yet, resolution happens here.
+  flutter pub get
   dart run dart_pubspec_licenses:generate
   dart run intl_utils:generate
   dart run flutter_iconpicker:generate_packs --packs material

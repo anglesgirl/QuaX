@@ -128,7 +128,7 @@ const routeStatus = '/status';
 
 const discordInviteUrl = 'https://discord.gg/K7UHuywPWD';
 const suspensionAppealUrl = 'https://help.x.com/forms/account-access/appeals';
-const issuesUrl = 'https://github.com/teskann/quax/issues';
+const issuesUrl = 'https://github.com/anglesgirl/QuaX/issues';
 // The issue where users report their suspensions
 const suspensionIssueUrl = '$issuesUrl/422';
 const quaxIcon = 'assets/icon.png';

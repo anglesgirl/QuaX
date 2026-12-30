@@ -27,6 +27,7 @@ import 'package:measure_size/measure_size.dart';
 import 'package:pref/pref.dart';
 import 'package:provider/provider.dart';
 import 'package:quax/subscriptions/users_model.dart';
+import 'package:quax/network/ech_image.dart';
 
 typedef TabTitleBuilder = String Function(BuildContext context);
 
@@ -263,7 +264,7 @@ class _ProfileScreenBodyState extends State<ProfileScreenBody> with TickerProvid
             button: true,
             label: L10n.of(context).profile_banner,
             child: GestureDetector(
-              child: ExtendedImage.network(banner, fit: BoxFit.cover, width: deviceSize.width, height: bannerHeight),
+              child: ExtendedImage(image: EchNetworkImageProvider(banner), fit: BoxFit.cover, width: deviceSize.width, height: bannerHeight),
               onTap: () {
                 Navigator.push(
                   context,

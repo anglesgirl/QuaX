@@ -1,5 +1,6 @@
 import 'package:extended_image/extended_image.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quax/network/ech_image.dart';
 
 /// Gives [builder] the width it has, in pixels of the screen. An image decoded at that width costs less than in full
 /// size, which matters as the app forgets its images each time the user leaves it.
@@ -22,6 +23,6 @@ class SizedImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PixelWidthBuilder(
-    builder: (width) => ExtendedImage.network(url, fit: BoxFit.cover, cacheWidth: width, enableLoadState: false),
+    builder: (width) => ExtendedImage(image: ResizeImage(EchNetworkImageProvider(url), width: width), fit: BoxFit.cover, enableLoadState: false),
   );
 }

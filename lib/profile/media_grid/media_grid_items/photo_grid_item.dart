@@ -1,4 +1,5 @@
 part of 'media_grid_item.dart';
+import 'package:quax/network/ech_image.dart';
 
 class PhotoGridItem extends MediaGridItem {
   const PhotoGridItem({
@@ -12,9 +13,8 @@ class PhotoGridItem extends MediaGridItem {
 
   @override
   Widget toWidget(BuildContext context) {
-    return ExtendedImage.network(
-      '$thumbnailUrl:medium',
-      cache: true,
+    return ExtendedImage(
+      image: EchNetworkImageProvider('$thumbnailUrl:medium'),
       fit: BoxFit.cover,
     );
   }

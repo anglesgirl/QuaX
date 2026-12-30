@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_triple/flutter_triple.dart';
-import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -11,6 +10,7 @@ import 'package:quax/client/client.dart';
 import 'package:quax/space/space.dart';
 import 'package:quax/space/space_recording.dart';
 import 'package:quax/utils/downloads.dart';
+import 'package:quax/network/ech_http_client.dart';
 
 class SpaceModel extends Store<Space> {
   static final log = Logger('SpaceModel');
@@ -108,7 +108,7 @@ class SpaceDownloadModel extends Store<DownloadProgress> {
 
   Future<void> _downloadRecordingTo(File recordingFile) async {
     final playlistUri = Uri.parse(await Twitter.getSpacePlaylist(space.mediaKey!));
-    final client = http.Client();
+    final client = EchHttpClient();
     final sink = recordingFile.openWrite();
     try {
       await downloadRecording(client, playlistUri, sink, onProgress: (fraction) => update(DownloadProgress(fraction)));

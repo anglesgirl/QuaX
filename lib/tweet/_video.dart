@@ -20,6 +20,7 @@ import 'package:quax/tweet/video_wakelock.dart';
 import 'package:quax/utils/iterables.dart';
 import 'package:provider/provider.dart';
 import 'package:visibility_detector/visibility_detector.dart';
+import 'package:quax/network/media_proxy.dart';
 
 /// Disk cache so replaying a finished video, scrolling back to it, or a GIF
 /// looping reads from disk instead of re-downloading — the player keeps no
@@ -203,7 +204,8 @@ class _TweetVideoState extends State<TweetVideo> with WidgetsBindingObserver {
   Future<PooledVideo> _createPooled(bool prefLoop, bool startMuted, String quality,
       int prefetchSeconds, bool mixWithOthers) async {
     final urls = await widget.metadata.streamUrlsBuilder();
-    final streamUrl = _defaultQualityUrl(urls, quality);
+    // ExoPlayer would fetch plaintext-SNI; route through the ECH proxy.
+    final streamUrl = await echMediaUrl(_defaultQualityUrl(urls, quality));
     final username = widget.username;
     final qualities = urls.qualities;
     final downloadUrl = urls.downloadUrl;

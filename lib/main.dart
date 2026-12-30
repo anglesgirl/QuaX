@@ -67,6 +67,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:app_links/app_links.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:quax/network/ech_http_client.dart';
+import 'package:quax/network/media_proxy.dart';
+import 'package:rhttp/rhttp.dart';
 
 /// Whether the release tagged [tag] is newer than the [installed] version.
 bool isUpdate(String tag, {required String installed}) =>
@@ -76,14 +79,14 @@ Future<void> checkForUpdates(BuildContext context) async {
   Logger.root.info('Checking for updates');
 
   PackageInfo packageInfo = await PackageInfo.fromPlatform();
-  final client = HttpClient();
-  client.userAgent = 'QuaX/${packageInfo.version}';
 
-  final request = await client.getUrl(Uri.parse("https://api.github.com/repos/teskann/quax/releases/latest"));
-  final response = await request.close();
+  final response = await echHttp.get(
+    Uri.parse("https://api.github.com/repos/anglesgirl/QuaX/releases/latest"),
+    headers: {'User-Agent': 'QuaX-ECH/${packageInfo.version}'},
+  );
 
   if (response.statusCode == 200) {
-    final contentAsString = await utf8.decodeStream(response);
+    final contentAsString = response.body;
     final Map<dynamic, dynamic> map = json.decode(contentAsString);
     if (map["tag_name"] != null) {
       if (isUpdate(map["tag_name"], installed: packageInfo.version)) {
@@ -226,6 +229,10 @@ Future<void> main() async {
   }
 
   WidgetsFlutterBinding.ensureInitialized();
+  // ECH stack: rhttp (Rust) must be initialised before any request,
+  // and the media proxy warmed up so first playback does not wait.
+  await Rhttp.init();
+  unawaited(EchMediaProxy.instance.warmUp());
   registerMathFontLicense();
   useSkeletonsForImages();
 

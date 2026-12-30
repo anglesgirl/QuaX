@@ -1,6 +1,7 @@
 import 'package:extended_image/extended_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:quax/network/ech_image.dart';
 
 /// A tile with a banner, such as a community or a list. With no banner, it shows [icon].
 class BannerTile extends StatelessWidget {
@@ -29,7 +30,7 @@ class BannerTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           child: SizedBox.square(
             dimension: 48,
-            child: banner == null ? Icon(icon) : ExtendedImage.network(banner, fit: BoxFit.cover),
+            child: banner == null ? Icon(icon) : ExtendedImage(image: EchNetworkImageProvider(banner), fit: BoxFit.cover),
           ),
         ),
       ),

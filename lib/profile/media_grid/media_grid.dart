@@ -17,6 +17,7 @@ import 'package:quax/ui/paged_results.dart';
 import 'package:quax/ui/skeleton.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import 'package:quax/network/ech_image.dart';
 
 class MediaGrid extends StatefulWidget {
   final PagingController<int, MediaGridItem> controller;
@@ -249,7 +250,7 @@ class _GifGridCellState extends State<_GifGridCell> {
           : Stack(
               fit: StackFit.expand,
               children: [
-                ExtendedImage.network(widget.item.thumbnailUrl, cache: true, fit: BoxFit.cover),
+                ExtendedImage(image: EchNetworkImageProvider(widget.item.thumbnailUrl), fit: BoxFit.cover),
                 const Positioned(left: 6, bottom: 6, child: GifBadge()),
               ],
             ),

@@ -6,7 +6,6 @@ import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
-import 'package:http/http.dart' as http;
 import 'package:quax/catcher/exceptions.dart';
 import 'package:quax/client/chrome.dart';
 
@@ -16,6 +15,7 @@ import 'cubic_curve.dart';
 import 'interpolate.dart';
 import 'rotation.dart';
 import 'utils.dart';
+import 'package:quax/network/ech_http_client.dart';
 
 final _homePageHeaders = {
   'accept-language': 'en-US,en;q=0.9',
@@ -148,7 +148,7 @@ class ClientTransaction {
   /// An error page (e.g. a 503) is not a change in how X signs requests, so it
   /// must not end up as a [ClientTransactionIdException].
   static Future<String> _fetchText(Uri uri) async {
-    final response = await http.get(uri, headers: _homePageHeaders);
+    final response = await echHttp.get(uri, headers: _homePageHeaders);
     if (response.statusCode < 200 || response.statusCode >= 300) throw HttpException(response);
     return response.body;
   }

@@ -11,6 +11,7 @@ import 'package:quax/ui/play_symbol.dart';
 import 'package:quax/ui/skeleton.dart' show animationsEnabled;
 import 'package:quax/utils/downloads.dart';
 import 'package:quax/utils/iterables.dart';
+import 'package:quax/network/media_proxy.dart';
 
 const _kSeekSeconds = 10;
 
@@ -752,7 +753,7 @@ class _MoreButtonState extends State<_MoreButton> {
               downloadTweetVideo(
                 context,
                 widget.username,
-                downloadUrlFor(widget.controller.betterPlayerDataSource?.url, widget.qualities, widget.downloadUrl),
+                downloadUrlFor(unproxyMediaUrl(widget.controller.betterPlayerDataSource?.url), widget.qualities, widget.downloadUrl),
               );
             },
           ),
@@ -806,7 +807,8 @@ Future<T?> showPlayerSheet<T>(BuildContext context, BetterPlayerController contr
 }
 
 TweetVideoQuality? _qualityOf(BetterPlayerController controller, List<TweetVideoQuality> qualities) =>
-    qualities.firstWhereOrNull((quality) => quality.url == controller.betterPlayerDataSource?.url);
+    qualities.firstWhereOrNull(
+        (quality) => quality.url == unproxyMediaUrl(controller.betterPlayerDataSource?.url));
 
 String _speedLabel(double speed) => '${speed.toString().replaceAll(RegExp(r'\.0$'), '')}×';
 
@@ -853,13 +855,13 @@ Future<void> _openQualitySheet(
       selected: _qualityOf(controller, qualities),
     ),
   );
-  if (chosen == null || chosen.url == controller.betterPlayerDataSource?.url) {
+  if (chosen == null || chosen.url == unproxyMediaUrl(controller.betterPlayerDataSource?.url)) {
     return;
   }
   // setResolution preserves position and play/pause state but re-inits the data
   // source without re-applying volume, so a muted video would come back audible.
   final volume = _valueOf(controller).volume;
-  await controller.setResolution(chosen.url);
+  await controller.setResolution(await echMediaUrl(chosen.url));
   await controller.setVolume(volume);
 }
 

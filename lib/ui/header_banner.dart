@@ -2,6 +2,7 @@ import 'package:extended_image/extended_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quax/generated/l10n.dart';
 import 'package:quax/tweet/_media.dart';
+import 'package:quax/network/ech_image.dart';
 
 /// The app bar of a community or a list. It shows the banner. When the banner scrolls away, it shows the name.
 class BannerAppBar extends StatelessWidget {
@@ -53,7 +54,7 @@ class HeaderBanner extends StatelessWidget {
     label: L10n.of(context).profile_banner,
     child: GestureDetector(
       onTap: () => _openFullScreen(context),
-      child: ExtendedImage.network(url, fit: BoxFit.cover),
+      child: ExtendedImage(image: EchNetworkImageProvider(url), fit: BoxFit.cover),
     ),
   );
 }

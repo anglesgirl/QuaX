@@ -31,13 +31,13 @@ class SettingsAboutFragment extends StatelessWidget {
         icon: Icons.favorite_border,
         title: l10n.contribute,
         detail: l10n.help_make_fritter_even_better,
-        onTap: () => openUri(context, 'https://github.com/teskann/quax'),
+        onTap: () => openUri(context, 'https://github.com/anglesgirl/QuaX'),
       ),
       SettingsRow(
         icon: Icons.bug_report_outlined,
         title: l10n.report_a_bug,
         detail: l10n.let_the_developers_know_if_something_is_broken,
-        onTap: () => openUri(context, 'https://github.com/teskann/quax/issues'),
+        onTap: () => openUri(context, 'https://github.com/anglesgirl/QuaX/issues'),
       ),
       SettingsRow(
         icon: Icons.forum_outlined,

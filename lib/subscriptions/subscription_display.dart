@@ -1,4 +1,3 @@
-import 'package:extended_image/extended_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quax/community/community_screen.dart';
 import 'package:quax/constants.dart';
@@ -10,6 +9,7 @@ import 'package:quax/search/search.dart';
 import 'package:quax/subscriptions/subscription_filters.dart';
 import 'package:quax/subscriptions/subscription_kind.dart';
 import 'package:quax/user.dart';
+import 'package:quax/network/ech_image.dart';
 
 extension SubscriptionKindDisplay on SubscriptionKind {
   IconData get icon => switch (this) {
@@ -99,7 +99,7 @@ class SubscriptionAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: subscriptionAvatarSize / 2,
       backgroundColor: colors.tertiaryContainer,
-      foregroundImage: imageUrl == null ? null : ExtendedNetworkImageProvider(imageUrl),
+      foregroundImage: imageUrl == null ? null : EchNetworkImageProvider(imageUrl),
       child: Icon(kind.icon, color: colors.onTertiaryContainer),
     );
   }

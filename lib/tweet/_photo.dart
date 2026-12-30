@@ -1,6 +1,7 @@
 import 'package:extended_image/extended_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quax/ui/sized_image.dart';
+import 'package:quax/network/ech_image.dart';
 
 List<double> _doubleTapScales = <double>[1.0, 4.0];
 
@@ -47,10 +48,13 @@ class _TweetPhotoState extends State<TweetPhoto> with SingleTickerProviderStateM
       widget.pullToClose ? _photo(context) : PixelWidthBuilder(builder: (width) => _photo(context, width));
 
   Widget _photo(BuildContext context, [int? cacheWidth]) {
-    final photo = ExtendedImage.network(
-      widget.size != null ? '${widget.uri}:${widget.size}' : widget.uri,
-      cache: true,
-      cacheWidth: cacheWidth,
+    final photo = ExtendedImage(
+      image: ResizeImage(
+        EchNetworkImageProvider(
+          widget.size != null ? '${widget.uri}:${widget.size}' : widget.uri,
+        ),
+        width: cacheWidth,
+      ),
       width: 5000,
       height: 5000,
       fit: widget.fit,

@@ -7,6 +7,7 @@ import 'package:quax/client/headers.dart';
 import 'package:quax/utils/misc.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
+import 'package:quax/network/ech_http_client.dart';
 
 Future<bool> isLanguageSupportedForTranslation(String lang) async {
   // TODO: Cache this response, per host, for x amount of time
@@ -34,7 +35,7 @@ class TranslationAPI {
     var key = 'translation.supported_languages';
 
     return cacheRequest(key, () async {
-      var response = await http.get(Uri.https('libretranslate.com', '/languages'));
+      var response = await echHttp.get(Uri.https('libretranslate.com', '/languages'));
       return await parseResponse(response, 'Unable to get supported languages');
     });
   }
@@ -48,7 +49,7 @@ class TranslationAPI {
     var res = await cacheRequest(key, () async {
       Future<http.Response> getTranslation() async {
         final translationUri = Uri.https('api.x.com', '/2/grok/translation.json');
-        return await http.post(translationUri, body: jsonEncode(formData), headers: {
+        return await echHttp.post(translationUri, body: jsonEncode(formData), headers: {
           ...await TwitterHeaders.getHeaders(translationUri, await pickAuthHeader()),
           'content-type': 'text/plain;charset=UTF-8',
         });

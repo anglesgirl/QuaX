@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:quax/client/headers.dart';
 import 'dart:async';
+import 'package:quax/network/ech_http_client.dart';
 
 class XRegularAccount extends ChangeNotifier {
   static final log = Logger('XRegularAccount');
@@ -17,7 +18,7 @@ class XRegularAccount extends ChangeNotifier {
 
     final baseHeaders = await TwitterHeaders.getHeaders(uri, authHeader);
 
-    var response = await http.get(uri, headers: {
+    var response = await echHttp.get(uri, headers: {
       ...?headers,
       ...baseHeaders
     });

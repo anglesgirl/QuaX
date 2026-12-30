@@ -10,6 +10,7 @@ import 'package:quax/space/space_playback.dart';
 import 'package:quax/space/space_status.dart';
 import 'package:quax/ui/errors.dart';
 import 'package:quax/ui/play_symbol.dart';
+import 'package:quax/network/media_proxy.dart';
 
 class SpacePlayer extends StatelessWidget {
   final Space space;
@@ -71,13 +72,23 @@ class _SpaceAudioState extends State<_SpaceAudio> {
       handleLifecycle: false,
       controlsConfiguration: const BetterPlayerControlsConfiguration(showControls: false),
     ),
-    betterPlayerDataSource: BetterPlayerDataSource.network(
-      widget.playlist,
-      liveStream: widget.live,
-      videoFormat: BetterPlayerVideoFormat.hls,
-      headers: const {'Referer': 'https://x.com/'},
-    ),
   );
+
+  @override
+  void initState() {
+    super.initState();
+    // Route the playlist (and, via rewriting, its segments) through the
+    // ECH media proxy instead of ExoPlayer's plaintext-SNI stack.
+    echMediaUrl(widget.playlist).then((url) {
+      if (!mounted) return;
+      _controller.setupDataSource(BetterPlayerDataSource.network(
+        url,
+        liveStream: widget.live,
+        videoFormat: BetterPlayerVideoFormat.hls,
+        headers: const {'Referer': 'https://x.com/'},
+      ));
+    });
+  }
 
   @override
   void dispose() {

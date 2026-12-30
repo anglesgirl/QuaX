@@ -17,6 +17,7 @@ import 'package:quax/client/request_regulator.dart';
 import 'package:quax/constants.dart';
 import 'package:quax/database/entities.dart';
 import 'package:quax/utils/iterables.dart';
+import 'package:quax/network/ech_http_client.dart';
 
 typedef SendToX = Future<http.Response> Function(Uri uri, {Map<String, String>? headers, Account? account});
 
@@ -239,7 +240,7 @@ class _Request {
 final mockAccount = Account(id: 'mock', authHeader: '{}', screenName: 'mock');
 
 Future<http.Response> _sendToMock(Uri uri, {Map<String, String>? headers, Account? account}) =>
-    http.get(Uri.parse('$mockXServer/${uri.host}${uri.path}').replace(query: uri.hasQuery ? uri.query : null));
+    echHttp.get(Uri.parse('$mockXServer/${uri.host}${uri.path}').replace(query: uri.hasQuery ? uri.query : null));
 
 Future<http.Response> _sendToX(Uri uri, {Map<String, String>? headers, Account? account}) => account == null
     ? fetchUnauthenticated(uri, headers: headers, log: RegulatedFetch.log)

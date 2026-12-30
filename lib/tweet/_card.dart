@@ -24,6 +24,7 @@ import 'package:quax/ui/locale_fallback.dart';
 import 'package:logging/logging.dart';
 import 'package:pref/pref.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import 'package:quax/network/ech_image.dart';
 
 /// Tells whether a card named [name] is the preview of a link.
 bool isLinkPreview(String? name) => const {'summary', 'summary_large_image', 'player'}.contains(name);
@@ -221,7 +222,7 @@ class TweetCard extends StatelessWidget {
               label: L10n.of(context).image,
               child: GestureDetector(
                 onTap: () => _openImages(context, gallery, thumbnails.take(index).nonNulls.length),
-                child: ExtendedImage.network(thumbnail, cache: true, fit: BoxFit.cover),
+                child: ExtendedImage(image: EchNetworkImageProvider(thumbnail), fit: BoxFit.cover),
               ),
             );
     });
