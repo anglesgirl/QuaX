@@ -1,5 +1,11 @@
 [
   {
+    "version": "5.0.2",
+    "notes": [
+      "Login page now loads through a local ECH forwarding proxy, fixing ERR_CONNECTION_RESET on SNI-filtering networks"
+    ]
+  },
+  {
     "version": "5.0.1",
     "notes": [
       "ECH build: API, images and video go through Encrypted ClientHello (shared Cloudflare ECH) with TLS fragmentation fallback",
