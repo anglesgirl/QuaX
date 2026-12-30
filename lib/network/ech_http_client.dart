@@ -48,7 +48,10 @@ class EchRawResponse {
 /// ClientHello. Cloudflare hosts connect to wto.org's IPv4 addresses
 /// (see [EchManager.resolveIpv4]); every host is IPv4-only. When no
 /// ECH config is available, or ECH fails, the request falls back to
-/// TLS record fragmentation (500 bytes), then to plain records if the
+/// TLS record fragmentation (100 bytes: a ClientHello is only a few
+/// hundred bytes, so 500-byte records would not cut it at all and the
+/// SNI would stay in one visible record — the Venera wnacg lesson),
+/// then to plain records if the
 /// server rejects fragmented handshakes. The IP selection is the same
 /// on every attempt: only the SNI visibility changes.
 ///
@@ -148,7 +151,7 @@ class EchHttpClient extends http.BaseClient {
     }
     int? fragmentSize;
     if (echConfig == null && useFragmentation) {
-      fragmentSize = 500;
+      fragmentSize = 100;
       _log.warning(
         'No ECH config for ${uri.host}, using TLS fragmentation ($fragmentSize)',
       );

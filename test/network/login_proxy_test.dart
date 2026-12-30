@@ -142,6 +142,39 @@ void main() {
       expect(sent.single.headers['referer'], 'https://x.com/i/flow/login');
     });
 
+    test('retries a failed GET once, never a POST', () async {
+      var attempts = 0;
+      final flaky = EchLoginProxy(
+        sender: (request) async {
+          attempts++;
+          if (attempts == 1) throw Exception('connection reset');
+          return EchRawResponse(200, const [], Stream.value(utf8.encode('ok')));
+        },
+      );
+      await flaky.start();
+      addTearDown(flaky.stop);
+      final client = HttpClient();
+      final get = await (await client.getUrl(Uri.parse('${flaky.origin}/__x/abs.twimg.com/x.js'))).close();
+      expect(get.statusCode, 200);
+      await get.drain<void>();
+      expect(attempts, 2);
+
+      attempts = 0;
+      final failing = EchLoginProxy(
+        sender: (request) async {
+          attempts++;
+          throw Exception('connection reset');
+        },
+      );
+      await failing.start();
+      addTearDown(failing.stop);
+      final post = await client.postUrl(Uri.parse('${failing.origin}/__x/api.x.com/i/api/task.json'));
+      final postResponse = await post.close();
+      expect(postResponse.statusCode, 502);
+      await postResponse.drain<void>();
+      expect(attempts, 1, reason: 'a login POST must not be replayed');
+    });
+
     test('refuses a host outside the allowlist without sending', () async {
       final response = await fetch('${proxy.origin}/__x/evil.example.com/');
       await response.drain<void>();

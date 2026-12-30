@@ -136,7 +136,31 @@ class EchLoginProxy {
       }
       outgoing.headers.remove('sec-fetch-site');
 
-      final response = await _sender(outgoing);
+      final started = DateTime.now();
+      EchRawResponse response;
+      try {
+        response = await _sender(outgoing);
+      } catch (e) {
+        // One retry for idempotent loads: a single reset bundle
+        // otherwise leaves the login SPA on a black page forever,
+        // because the entry module never re-requests a failed chunk.
+        if (request.method != 'GET' && request.method != 'HEAD') rethrow;
+        _log.warning(
+          'Login proxy ${request.method} ${upstream.host}${upstream.path} failed, retrying once: $e',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        final retry = http.Request(request.method, upstream)
+          ..bodyBytes = body
+          ..headers.addAll(outgoing.headers);
+        response = await _sender(retry);
+      }
+      // Warning, not info: which login resources loaded (host, path,
+      // status, time) must survive in an exported log to diagnose a
+      // black page. Queries and cookies never go to the log.
+      _log.warning(
+        'Login proxy ${request.method} ${upstream.host}${upstream.path} '
+        '-> ${response.statusCode} in ${DateTime.now().difference(started).inMilliseconds}ms',
+      );
       await _respond(request, upstream, response);
     } catch (e) {
       // Host and path only: queries and cookies never go to the log.
@@ -369,23 +393,35 @@ if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){
 }
 // Black-screen diagnosis: the login SPA paints a dark background
 // before its bundles run, so a failed bundle/API load looks like a
-// plain black page. If no text appears, say so on the page itself;
-// the banner removes itself once content renders.
+// plain black page. Show progress on the page itself from 3s, turn
+// red at 10s, and name the resources that failed to load; the
+// banner removes itself once content renders. Its own text must
+// not count as content.
+var failed=[];
+window.addEventListener('error',function(e){
+  var t=e&&e.target;
+  if(t&&(t.src||t.href))failed.push(String(t.src||t.href).replace(location.origin,''));
+},true);
 var waited=0;
 var timer=setInterval(function(){
-  waited+=3;
+  waited+=1;
   var text=(document.body&&document.body.innerText||'').trim();
   var banner=document.getElementById('__quaxLoginBanner');
   var own=banner?banner.textContent.length:0;
   if(text.length>own+20){if(banner)banner.remove();clearInterval(timer);return;}
-  if(waited>=12&&!banner&&document.body){
-    banner=document.createElement('div');
-    banner.id='__quaxLoginBanner';
-    banner.textContent='登录页资源没加载出来（已等'+waited+'秒），请截图反馈。';
-    banner.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#b00020;color:#fff;padding:12px;font-size:15px;text-align:center;';
-    document.body.appendChild(banner);
+  if(waited>=3&&document.body){
+    if(!banner){
+      banner=document.createElement('div');
+      banner.id='__quaxLoginBanner';
+      document.body.appendChild(banner);
+    }
+    var bad=waited>=10;
+    banner.textContent=(bad?'登录页资源没加载出来':'正在加载登录页…')+'（已等'+waited+'秒）'
+      +(failed.length?' 失败资源: '+failed.slice(-3).join(' , '):'')
+      +(bad?' 请截图反馈。':'');
+    banner.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;color:#fff;padding:12px;font-size:15px;text-align:center;word-break:break-all;background:'+(bad?'#b00020':'#444')+';';
   }
-},3000);
+},1000);
 })();
 ''';
 }
