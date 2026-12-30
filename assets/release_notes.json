@@ -1,5 +1,12 @@
 [
   {
+    "version": "5.0.8",
+    "notes": [
+      "Login page now opens on the real /i/flow/login path instead of a prefixed one the X web app treated as not found",
+      "ECH requests reuse pooled connections instead of a fresh TLS handshake per bundle, so the login page and timeline load far faster"
+    ]
+  },
+  {
     "version": "5.0.7",
     "notes": [
       "Fix a deadlock that hung the first ECH config fetch for every host, so the timeline timed out before any ECH request was attempted"

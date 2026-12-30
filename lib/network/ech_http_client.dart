@@ -126,6 +126,33 @@ class EchHttpClient extends http.BaseClient {
         response.stream,
       );
 
+  /// Pooled rhttp clients, keyed by redirect mode + ECH config.
+  /// Creating a client per request (Rhttp.request) meant a fresh
+  /// TCP+TLS handshake for every bundle/API call: on device each
+  /// login-page chunk took ~1.1s and the SPA splash sat for tens of
+  /// seconds (diag 2026-12-31). A pooled client reuses connections
+  /// (HTTP/2 multiplexing per host) across all EchHttpClient
+  /// instances; the config is the same shared one for every host,
+  /// and a rotated config simply keys a new pool.
+  static final _pools = <String, Future<rhttp.RhttpClient>>{};
+
+  Future<rhttp.RhttpClient> _clientFor(
+    Uri uri, {
+    bool forceRefresh = false,
+  }) async {
+    final settings = await _settingsFor(uri, forceRefresh: forceRefresh);
+    final config = settings.tlsSettings?.echConfigList ?? const <int>[];
+    final key = '$followRedirects:${config.join(',')}';
+    return _pools.putIfAbsent(key, () async {
+      try {
+        return await rhttp.RhttpClient.create(settings: settings);
+      } catch (_) {
+        _pools.remove(key);
+        rethrow;
+      }
+    });
+  }
+
   Future<rhttp.ClientSettings> _settingsFor(
     Uri uri, {
     bool forceRefresh = false,
@@ -173,9 +200,9 @@ class EchHttpClient extends http.BaseClient {
     Map<String, String> headers,
     Uint8List body,
   ) async {
-    final settings = await _settingsFor(uri);
+    final client = await _clientFor(uri);
     try {
-      return await _do(method, uri, headers, body, settings);
+      return await _do(method, uri, headers, body, client);
     } catch (e) {
       _log.warning(
         'Request failed with ECH for ${uri.host}, '
@@ -186,7 +213,7 @@ class EchHttpClient extends http.BaseClient {
       } else {
         EchManager.instance.invalidate(uri.host);
       }
-      final fresh = await _settingsFor(uri, forceRefresh: true);
+      final fresh = await _clientFor(uri, forceRefresh: true);
       // Second failure propagates: fail closed, never plaintext.
       return _do(method, uri, headers, body, fresh);
     }
@@ -197,14 +224,13 @@ class EchHttpClient extends http.BaseClient {
     Uri uri,
     Map<String, String> headers,
     Uint8List body,
-    rhttp.ClientSettings settings,
+    rhttp.RhttpClient client,
   ) async {
     final sw = Stopwatch()..start();
     try {
-      final res = await rhttp.Rhttp.request(
+      final res = await client.request(
         method: rhttp.HttpMethod(method),
         url: uri.toString(),
-        settings: settings,
         expectBody: rhttp.HttpExpectBody.stream,
         body: body.isEmpty ? null : rhttp.HttpBody.bytes(body),
         headers: rhttp.HttpHeaders.rawMap(
@@ -244,9 +270,8 @@ class EchHttpClient extends http.BaseClient {
   @override
   void close() {
     // The shared instance must stay usable; only the plain fallback
-    // client is closed. Callers that create their own EchHttpClient
-    // (downloads, spaces) close it after use, which is fine: rhttp
-    // requests are one-shot and hold no client state.
+    // client is closed. The pooled rhttp clients are process-wide
+    // and intentionally kept for connection reuse.
     _plain.close();
   }
 }

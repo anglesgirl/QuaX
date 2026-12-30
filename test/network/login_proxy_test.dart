@@ -114,7 +114,7 @@ void main() {
       expect(response.headers.value('content-security-policy'), isNull);
       expect(response.headers.value('strict-transport-security'), isNull);
       expect(text, contains('${proxy.origin}/__x/abs.twimg.com/x-web/main.js'));
-      expect(text, contains('${proxy.origin}/__x/x.com/tos'));
+      expect(text, contains('${proxy.origin}/tos'), reason: 'x.com stays unprefixed for the SPA router');
       expect(text, contains('https://example.com/x'), reason: 'other hosts are left alone');
       expect(text, contains(r'http:\/\/127.0.0.1:'), reason: 'JSON-escaped URLs are rewritten');
       expect(text, contains('__quaxLoginProxy'), reason: 'runtime rewrite is injected');
@@ -134,7 +134,7 @@ void main() {
       await response.drain<void>();
 
       expect(response.statusCode, 302);
-      expect(response.headers.value('location'), '${proxy.origin}/__x/x.com/home');
+      expect(response.headers.value('location'), '${proxy.origin}/home');
       expect(proxy.sawAuthTokenCookie, isTrue);
       expect(sent.single.method, 'POST');
       expect(bodies.single, '{"flow_token":"x"}');
@@ -173,6 +173,12 @@ void main() {
       expect(postResponse.statusCode, 502);
       await postResponse.drain<void>();
       expect(attempts, 1, reason: 'a login POST must not be replayed');
+    });
+
+    test('login URL is unprefixed so the SPA router sees /i/flow/login', () {
+      expect(Uri.parse(proxy.loginUrl).path, '/i/flow/login');
+      expect(proxy.proxyUrl('https://api.x.com/1.1/x.json'),
+          '${proxy.origin}/__x/api.x.com/1.1/x.json');
     });
 
     test('refuses a host outside the allowlist without sending', () async {

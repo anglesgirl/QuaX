@@ -47,7 +47,11 @@ typedef LoginProxySender = Future<EchRawResponse> Function(http.BaseRequest requ
 /// Every allowed host is mapped under one loopback origin,
 /// `http://127.0.0.1:<port>/__x/<host>/<path>`, so cookies set by
 /// x.com and api.x.com land in one jar and the page script can read
-/// ct0. Absolute URLs in HTML/JS/CSS/JSON are rewritten to the proxy,
+/// ct0. x.com itself is the exception: it maps unprefixed
+/// (`http://127.0.0.1:<port>/i/flow/login`), because the SPA router
+/// reads location.pathname and a `/__x/x.com/...` prefix renders its
+/// "not found" page instead of the login flow (device 2026-12-31).
+/// Unprefixed paths already default to x.com in [upstreamUri]. Absolute URLs in HTML/JS/CSS/JSON are rewritten to the proxy,
 /// an injected script rewrites runtime fetch/XHR/beacon/DOM URLs, and
 /// CSP/HSTS/Alt-Svc are stripped (upgrade-insecure-requests would
 /// otherwise upgrade the loopback origin to https and kill it).
@@ -68,11 +72,14 @@ class EchLoginProxy {
 
   String get origin => 'http://127.0.0.1:$port';
 
-  /// Loopback URL for an https URL on an allowed host.
+  /// Loopback URL for an https URL on an allowed host. x.com stays
+  /// unprefixed so the SPA router sees the real path.
   String proxyUrl(String url) {
     final uri = Uri.parse(url);
-    return '$origin/__x/${uri.host}${uri.path.isEmpty ? '/' : uri.path}'
-        '${uri.hasQuery ? '?${uri.query}' : ''}';
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    final query = uri.hasQuery ? '?${uri.query}' : '';
+    if (uri.host.toLowerCase() == 'x.com') return '$origin$path$query';
+    return '$origin/__x/${uri.host}$path$query';
   }
 
   String get loginUrl => proxyUrl('https://x.com/i/flow/login');
@@ -298,7 +305,9 @@ class EchLoginProxy {
       final host = uri.host;
       return isLoginProxyHost(host) ? proxyUrl('https:$location') : location;
     }
-    if (location.startsWith('/')) return '$origin/__x/$currentHost$location';
+    if (location.startsWith('/')) {
+      return currentHost == 'x.com' ? '$origin$location' : '$origin/__x/$currentHost$location';
+    }
     return location;
   }
 
@@ -316,12 +325,15 @@ class EchLoginProxy {
       final host = match.group(3)!;
       if (!isLoginProxyHost(host)) return match.group(0)!;
       final escaped = match.group(2)!.contains(r'\');
+      if (host.toLowerCase() == 'x.com') {
+        return escaped ? 'http:\\/\\/127.0.0.1:$port' : origin;
+      }
       return escaped ? 'http:\\/\\/127.0.0.1:$port\\/__x\\/$host' : '$origin/__x/$host';
     });
     result = result.replaceAllMapped(_protocolRelative, (match) {
       final host = match.group(2)!;
       if (!isLoginProxyHost(host)) return match.group(0)!;
-      return '$origin/__x/$host';
+      return host.toLowerCase() == 'x.com' ? origin : '$origin/__x/$host';
     });
     return result;
   }
@@ -348,6 +360,7 @@ function rewrite(u){
   try{
     var url=new URL(u,location.href);
     if((url.protocol==='https:'||url.protocol==='http:')&&allowed(url.hostname)){
+      if(url.hostname.toLowerCase()==='x.com')return ORIGIN+url.pathname+url.search+url.hash;
       return ORIGIN+'/__x/'+url.hostname+url.pathname+url.search+url.hash;
     }
   }catch(e){}
@@ -396,7 +409,9 @@ if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){
 // plain black page. Show progress on the page itself from 3s, turn
 // red at 10s, and name the resources that failed to load; the
 // banner removes itself once content renders. Its own text must
-// not count as content.
+// not count as content. Red only at 25s: with every chunk a fresh
+// TLS handshake the splash legitimately sat past 13s on device
+// while resources were still arriving (none had failed).
 var failed=[];
 window.addEventListener('error',function(e){
   var t=e&&e.target;
@@ -415,7 +430,7 @@ var timer=setInterval(function(){
       banner.id='__quaxLoginBanner';
       document.body.appendChild(banner);
     }
-    var bad=waited>=10;
+    var bad=waited>=25;
     banner.textContent=(bad?'登录页资源没加载出来':'正在加载登录页…')+'（已等'+waited+'秒）'
       +(failed.length?' 失败资源: '+failed.slice(-3).join(' , '):'')
       +(bad?' 请截图反馈。':'');
