@@ -1,5 +1,12 @@
 [
   {
+    "version": "5.0.1",
+    "notes": [
+      "ECH build: API, images and video go through Encrypted ClientHello (shared Cloudflare ECH) with TLS fragmentation fallback",
+      "Renamed to QuaX ECH (com.anglesgirl.quax), updates from anglesgirl/QuaX"
+    ]
+  },
+  {
     "version": "5.0.0",
     "notes": [
       "Translating a post works again (fixed #468)",

@@ -49,7 +49,7 @@ void main() {
     expect(
         opened,
         [
-          'https://github.com/teskann/quax/issues/311',
+          'https://github.com/anglesgirl/QuaX/issues/311',
           'https://github.com/quax-bot',
           'https://github.com/apps/github-actions',
         ],

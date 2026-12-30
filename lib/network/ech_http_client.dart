@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show HttpOverrides;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -45,6 +46,11 @@ class EchHttpClient extends http.BaseClient {
         uri.host == 'localhost' ||
         uri.host == '127.0.0.1') {
       return _plain.send(request);
+    }
+    // Tests install HttpOverrides to fake image responses; honour them
+    // instead of doing real ECH requests. Production sets no overrides.
+    if (HttpOverrides.current != null) {
+      return IOClient().send(request);
     }
     final body = await request.finalize().toBytes();
     final headers = Map<String, String>.from(request.headers);

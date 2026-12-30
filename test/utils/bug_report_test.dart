@@ -13,7 +13,7 @@ void main() {
     final uri = bugReportUri('Unable to load the tweets', 'boom', null, version: '4.13.4');
     expect(
       uri.toString(),
-      startsWith('https://github.com/teskann/quax/issues/new?'),
+      startsWith('https://github.com/anglesgirl/QuaX/issues/new?'),
       reason: 'The link should land on the issue form, not on the issue list',
     );
   });
