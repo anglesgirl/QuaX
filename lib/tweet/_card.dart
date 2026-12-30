@@ -222,7 +222,7 @@ class TweetCard extends StatelessWidget {
               label: L10n.of(context).image,
               child: GestureDetector(
                 onTap: () => _openImages(context, gallery, thumbnails.take(index).nonNulls.length),
-                child: ExtendedImage(image: EchNetworkImageProvider(thumbnail), fit: BoxFit.cover),
+                child: ExtendedImage(enableLoadState: true, image: EchNetworkImageProvider(thumbnail), fit: BoxFit.cover),
               ),
             );
     });

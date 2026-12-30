@@ -17,6 +17,7 @@ class VideoGridItem extends MediaGridItem {
       alignment: Alignment.center,
       children: [
         ExtendedImage(
+          enableLoadState: true,
           image: EchNetworkImageProvider(thumbnailUrl),
           fit: BoxFit.cover,
         ),

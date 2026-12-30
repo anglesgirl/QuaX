@@ -54,7 +54,7 @@ class HeaderBanner extends StatelessWidget {
     label: L10n.of(context).profile_banner,
     child: GestureDetector(
       onTap: () => _openFullScreen(context),
-      child: ExtendedImage(image: EchNetworkImageProvider(url), fit: BoxFit.cover),
+      child: ExtendedImage(enableLoadState: true, image: EchNetworkImageProvider(url), fit: BoxFit.cover),
     ),
   );
 }

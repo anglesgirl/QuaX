@@ -52,6 +52,7 @@ class _TweetPhotoState extends State<TweetPhoto> with SingleTickerProviderStateM
       widget.size != null ? '${widget.uri}:${widget.size}' : widget.uri,
     );
     final photo = ExtendedImage(
+      enableLoadState: true,
       image: cacheWidth == null ? provider : ResizeImage(provider, width: cacheWidth),
       width: 5000,
       height: 5000,

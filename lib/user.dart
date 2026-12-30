@@ -25,6 +25,7 @@ Widget _createUserAvatar(String? uri, double size) {
     return Image.asset(uri, width: size, height: size);
   } else {
     return ExtendedImage(
+      enableLoadState: true,
       // TODO: This can error if the profile image has changed... use SWR-like
       image: EchNetworkImageProvider(uri.replaceAll('normal', '200x200')),
       width: size,
@@ -49,6 +50,7 @@ Widget _expandUserAvatar(String? uri, double size) {
     return SizedBox(width: size, height: size);
   } else {
     return ExtendedImage(
+      enableLoadState: true,
       // TODO: This can error if the profile image has changed... use SWR-like
       image: EchNetworkImageProvider(uri.replaceAll('normal', '400x400')),
       width: size,

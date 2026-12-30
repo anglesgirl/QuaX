@@ -13,6 +13,7 @@ class PhotoGridItem extends MediaGridItem {
   @override
   Widget toWidget(BuildContext context) {
     return ExtendedImage(
+      enableLoadState: true,
       image: EchNetworkImageProvider('$thumbnailUrl:medium'),
       fit: BoxFit.cover,
     );

@@ -30,7 +30,7 @@ class BannerTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           child: SizedBox.square(
             dimension: 48,
-            child: banner == null ? Icon(icon) : ExtendedImage(image: EchNetworkImageProvider(banner), fit: BoxFit.cover),
+            child: banner == null ? Icon(icon) : ExtendedImage(enableLoadState: true, image: EchNetworkImageProvider(banner), fit: BoxFit.cover),
           ),
         ),
       ),

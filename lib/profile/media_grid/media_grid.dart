@@ -250,7 +250,7 @@ class _GifGridCellState extends State<_GifGridCell> {
           : Stack(
               fit: StackFit.expand,
               children: [
-                ExtendedImage(image: EchNetworkImageProvider(widget.item.thumbnailUrl), fit: BoxFit.cover),
+                ExtendedImage(enableLoadState: true, image: EchNetworkImageProvider(widget.item.thumbnailUrl), fit: BoxFit.cover),
                 const Positioned(left: 6, bottom: 6, child: GifBadge()),
               ],
             ),

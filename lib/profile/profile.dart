@@ -264,7 +264,7 @@ class _ProfileScreenBodyState extends State<ProfileScreenBody> with TickerProvid
             button: true,
             label: L10n.of(context).profile_banner,
             child: GestureDetector(
-              child: ExtendedImage(image: EchNetworkImageProvider(banner), fit: BoxFit.cover, width: deviceSize.width, height: bannerHeight),
+              child: ExtendedImage(enableLoadState: true, image: EchNetworkImageProvider(banner), fit: BoxFit.cover, width: deviceSize.width, height: bannerHeight),
               onTap: () {
                 Navigator.push(
                   context,
