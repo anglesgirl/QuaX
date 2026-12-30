@@ -80,10 +80,11 @@ class DiagLog {
     Timer(delay, () => unawaited(uploadNow()));
   }
 
-  static Future<void> uploadNow() async {
+  static Future<void> uploadNow({bool force = false}) async {
     if (!_installed || _uploading || _lines.isEmpty) return;
     final last = _lastUpload;
-    if (last != null &&
+    if (!force &&
+        last != null &&
         DateTime.now().difference(last) < const Duration(seconds: 30)) {
       return;
     }
@@ -96,7 +97,7 @@ class DiagLog {
       request.headers.set('x-diag-key', _key);
       final body = jsonEncode({
         'app': 'quax-ech',
-        'version': '5.0.6',
+        'version': '5.0.7',
         'message': _lines.join('\n'),
       });
       request.write(body);
@@ -161,6 +162,8 @@ class DiagLog {
       }
     }
     log.warning('DIAG probe done');
-    await uploadNow();
+    // Force: the early warning-triggered upload must not throttle
+    // away the probe results if the app is closed right after.
+    await uploadNow(force: true);
   }
 }

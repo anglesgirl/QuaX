@@ -1,5 +1,11 @@
 [
   {
+    "version": "5.0.7",
+    "notes": [
+      "Fix a deadlock that hung the first ECH config fetch for every host, so the timeline timed out before any ECH request was attempted"
+    ]
+  },
+  {
     "version": "5.0.6",
     "notes": [
       "Diagnostic build: ECH handshake probe on launch and automatic sanitised log upload, to find why the timeline does not load"

@@ -212,9 +212,32 @@ class EchManager {
       return null;
     }
     // Coalesce concurrent fetches for the same host.
-    return _inflight.putIfAbsent(
-      host,
-      () => _fetchEchConfig(host).whenComplete(() => _inflight.remove(host)),
+    return trackInflight(_inflight, host, () => _fetchEchConfig(host));
+  }
+
+  /// Run [start] once per [key] while it is in flight, sharing its
+  /// future with concurrent callers, and drop the entry when it
+  /// completes.
+  ///
+  /// The cleanup callback must use a block body: the arrow form
+  /// `whenComplete(() => map.remove(key))` returns the stored future
+  /// itself, and whenComplete waits for a future returned by its
+  /// callback — the future then waits on itself and never completes.
+  /// That deadlocked the first ECH config fetch for every host
+  /// (2026-12-31 diag log: shared config fetched and logged, then
+  /// silence; the guest-token request hung until the 30s UI timeout
+  /// and no ECH request was ever attempted). Later callers hit the
+  /// cache and worked, which masked it.
+  static Future<T> trackInflight<T>(
+    Map<String, Future<T>> inflight,
+    String key,
+    Future<T> Function() start,
+  ) {
+    return inflight.putIfAbsent(
+      key,
+      () => start().whenComplete(() {
+        inflight.remove(key);
+      }),
     );
   }
 

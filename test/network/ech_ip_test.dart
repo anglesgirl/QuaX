@@ -49,4 +49,26 @@ void main() {
       expect(EchManager.parseIpv4Answers({'Answer': []}), isEmpty);
     });
   });
+
+  group('trackInflight', () {
+    test('first caller completes (no self-deadlock) and entry is dropped',
+        () async {
+      final inflight = <String, Future<int>>{};
+      var runs = 0;
+      Future<int> start() async {
+        runs++;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        return 42;
+      }
+
+      // Regression: the arrow-body whenComplete cleanup returned the
+      // stored future itself, so this await never completed.
+      final first = EchManager.trackInflight(inflight, 'api.x.com', start);
+      final second = EchManager.trackInflight(inflight, 'api.x.com', start);
+      expect(await first.timeout(const Duration(seconds: 5)), 42);
+      expect(await second.timeout(const Duration(seconds: 5)), 42);
+      expect(runs, 1);
+      expect(inflight, isEmpty);
+    });
+  });
 }
