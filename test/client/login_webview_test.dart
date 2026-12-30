@@ -51,6 +51,10 @@ class _FakeController extends PlatformWebViewController {
   Future<void> setUserAgent(String? userAgent) async {}
   @override
   Future<void> setPlatformNavigationDelegate(PlatformNavigationDelegate handler) async {}
+  @override
+  Future<void> runJavaScript(String javaScript) async {}
+  @override
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async {}
 }
 
 class _FakeNavigation extends PlatformNavigationDelegate {
@@ -62,6 +66,12 @@ class _FakeNavigation extends PlatformNavigationDelegate {
   Future<void> setOnPageStarted(PageEventCallback onPageStarted) async {}
   @override
   Future<void> setOnUrlChange(UrlChangeCallback onUrlChange) async => views.reach = onUrlChange;
+  @override
+  Future<void> setOnPageFinished(PageEventCallback onPageFinished) async {}
+  @override
+  Future<void> setOnNavigationRequest(NavigationRequestCallback onNavigationRequest) async {}
+  @override
+  Future<void> setOnWebResourceError(WebResourceErrorCallback onWebResourceError) async {}
 }
 
 class _FakeWidget extends PlatformWebViewWidget {

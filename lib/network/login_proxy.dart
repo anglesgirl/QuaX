@@ -1,0 +1,372 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
+
+import 'ech_http_client.dart';
+
+final _log = Logger('ECH login proxy');
+
+/// Host suffixes the login page may reach through the proxy. Everything
+/// the X login flow loads (page, bundles, API, images, captcha) is on
+/// one of these; anything else (Google sign-in, analytics) is left to
+/// the WebView directly and simply fails if the network blocks it.
+const _allowedSuffixes = [
+  'x.com',
+  'twitter.com',
+  'twimg.com',
+  'pscp.tv',
+  'arkoselabs.com',
+  'funcaptcha.com',
+  'hcaptcha.com',
+  'recaptcha.net',
+  'castle.io',
+  'prelude.dev',
+];
+
+bool isLoginProxyHost(String host) {
+  final lower = host.toLowerCase();
+  return _allowedSuffixes.any((suffix) => lower == suffix || lower.endsWith('.$suffix'));
+}
+
+/// Sends one upstream request. Injectable for tests.
+typedef LoginProxySender = Future<EchRawResponse> Function(http.BaseRequest request);
+
+/// 127.0.0.1 forwarding proxy for the X login WebView.
+///
+/// The system WebView connects with plaintext SNI, so x.com is reset
+/// (ERR_CONNECTION_RESET) on networks that filter SNI. This is the
+/// proven in-app-browser login route (co3 LocalEchProxy): the WebView
+/// only ever talks to this loopback server, which restores
+/// Host/Origin/Referer and forwards through the ECH client. The
+/// browser submits natively (no JS-hijacked POST), so captcha and
+/// submission share one egress.
+///
+/// Every allowed host is mapped under one loopback origin,
+/// `http://127.0.0.1:<port>/__x/<host>/<path>`, so cookies set by
+/// x.com and api.x.com land in one jar and the page script can read
+/// ct0. Absolute URLs in HTML/JS/CSS/JSON are rewritten to the proxy,
+/// an injected script rewrites runtime fetch/XHR/beacon/DOM URLs, and
+/// CSP/HSTS/Alt-Svc are stripped (upgrade-insecure-requests would
+/// otherwise upgrade the loopback origin to https and kill it).
+/// Set-Cookie loses Domain/Secure and SameSite becomes Lax so the
+/// cookies stick to the loopback origin. Redirects are not followed:
+/// the WebView must see them (and their cookies) itself.
+class EchLoginProxy {
+  EchLoginProxy({LoginProxySender? sender}) : _sender = sender ?? echHttpNoRedirect.sendRaw;
+
+  final LoginProxySender _sender;
+  HttpServer? _server;
+
+  /// The proxy saw X set a non-empty auth_token cookie: login succeeded
+  /// even if the SPA never reports reaching /home.
+  bool sawAuthTokenCookie = false;
+
+  int get port => _server!.port;
+
+  String get origin => 'http://127.0.0.1:$port';
+
+  /// Loopback URL for an https URL on an allowed host.
+  String proxyUrl(String url) {
+    final uri = Uri.parse(url);
+    return '$origin/__x/${uri.host}${uri.path.isEmpty ? '/' : uri.path}'
+        '${uri.hasQuery ? '?${uri.query}' : ''}';
+  }
+
+  String get loginUrl => proxyUrl('https://x.com/i/flow/login');
+
+  /// URL the WebView cookies for the login session are read from.
+  String get cookieUrl => loginUrl;
+
+  Future<void> start() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.idleTimeout = const Duration(minutes: 5);
+    _server = server;
+    server.listen(_handle, onError: (Object e) => _log.warning('Login proxy server error: $e'));
+    _log.info('Login proxy listening on 127.0.0.1:${server.port}');
+  }
+
+  Future<void> stop() async {
+    await _server?.close(force: true);
+    _server = null;
+  }
+
+  /// The upstream https URI for a loopback request path. Paths outside
+  /// `/__x/<host>/` are the SPA's absolute paths (`/i/api/...`,
+  /// `/home`) and belong to x.com.
+  static Uri? upstreamUri(Uri requestUri) {
+    final segments = requestUri.pathSegments;
+    final String host;
+    final List<String> rest;
+    if (segments.length >= 2 && segments[0] == '__x') {
+      host = segments[1].toLowerCase();
+      rest = segments.sublist(2);
+      if (!isLoginProxyHost(host)) return null;
+    } else {
+      host = 'x.com';
+      rest = segments;
+    }
+    final path = '/${rest.map(Uri.encodeComponent).join('/')}';
+    return Uri.parse('https://$host$path${requestUri.hasQuery ? '?${requestUri.query}' : ''}');
+  }
+
+  Future<void> _handle(HttpRequest request) async {
+    final upstream = upstreamUri(request.uri);
+    if (upstream == null) {
+      await _fail(request, HttpStatus.forbidden, 'Host not allowed');
+      return;
+    }
+    try {
+      final body = await request.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      final outgoing = http.Request(request.method, upstream)..bodyBytes = body;
+      request.headers.forEach((name, values) {
+        if (_hopByHop.contains(name) || name == 'accept-encoding') return;
+        outgoing.headers[name] = values.join(', ');
+      });
+      // Restore the real origin/referer the page would have had.
+      if (outgoing.headers.containsKey('origin')) {
+        outgoing.headers['origin'] = 'https://x.com';
+      }
+      final referer = outgoing.headers['referer'];
+      if (referer != null && referer.startsWith(origin)) {
+        final mapped = upstreamUri(Uri.parse(referer));
+        if (mapped != null) outgoing.headers['referer'] = mapped.toString();
+      }
+      outgoing.headers.remove('sec-fetch-site');
+
+      final response = await _sender(outgoing);
+      await _respond(request, upstream, response);
+    } catch (e) {
+      // Host and path only: queries and cookies never go to the log.
+      _log.warning('Login proxy ${request.method} ${upstream.host}${upstream.path} failed: $e');
+      await _fail(request, HttpStatus.badGateway, '登录页加载失败，请返回重试。');
+    }
+  }
+
+  Future<void> _fail(HttpRequest request, int status, String message) async {
+    try {
+      request.response
+        ..statusCode = status
+        ..headers.contentType = ContentType('text', 'plain', charset: 'utf-8')
+        ..write(message);
+      await request.response.close();
+    } catch (_) {
+      // Client already gone.
+    }
+  }
+
+  static const _hopByHop = {
+    'host',
+    'connection',
+    'content-length',
+    'transfer-encoding',
+    'keep-alive',
+    'proxy-authorization',
+    'proxy-connection',
+    'te',
+    'trailer',
+    'upgrade',
+  };
+
+  static const _droppedResponseHeaders = {
+    'content-security-policy',
+    'content-security-policy-report-only',
+    'strict-transport-security',
+    'alt-svc',
+    'cross-origin-opener-policy',
+    'cross-origin-resource-policy',
+    'cross-origin-embedder-policy',
+    'x-frame-options',
+    'content-encoding',
+    'transfer-encoding',
+    'connection',
+    'keep-alive',
+  };
+
+  Future<void> _respond(HttpRequest request, Uri upstream, EchRawResponse response) async {
+    final out = request.response..statusCode = response.statusCode;
+    final contentType = response.header('content-type') ?? '';
+    final isText = _isTextType(contentType);
+    final noBody = request.method == 'HEAD' ||
+        response.statusCode == HttpStatus.noContent ||
+        response.statusCode == HttpStatus.notModified;
+
+    for (final header in response.headers) {
+      final name = header.key.toLowerCase();
+      if (_droppedResponseHeaders.contains(name)) continue;
+      if (name == 'set-cookie') {
+        final cookie = rewriteSetCookie(header.value);
+        if (cookie != null) {
+          if (cookie.startsWith('auth_token=') && !cookie.startsWith('auth_token=;')) {
+            sawAuthTokenCookie = true;
+          }
+          out.headers.add('set-cookie', cookie);
+        }
+      } else if (name == 'location') {
+        out.headers.set(name, rewriteLocation(header.value, upstream.host));
+      } else if (name == 'link') {
+        out.headers.set(name, rewriteText(header.value));
+      } else if (name == 'content-length') {
+        if (noBody) out.headers.set(name, header.value);
+      } else {
+        out.headers.add(name, header.value);
+      }
+    }
+
+    if (noBody) {
+      await response.body.drain<void>().catchError((_) {});
+      await out.close();
+      return;
+    }
+    if (isText) {
+      final bytes = await response.body.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      var text = rewriteText(utf8.decode(bytes, allowMalformed: true));
+      if (contentType.contains('text/html')) text = _injectRuntimeRewrite(text);
+      final encoded = utf8.encode(text);
+      out.headers.set('content-length', '${encoded.length}');
+      out.add(encoded);
+    } else {
+      await out.addStream(response.body);
+    }
+    await out.close();
+  }
+
+  static bool _isTextType(String contentType) {
+    final type = contentType.split(';').first.trim().toLowerCase();
+    return type.startsWith('text/') ||
+        type == 'application/javascript' ||
+        type == 'application/x-javascript' ||
+        type == 'application/json' ||
+        type == 'application/manifest+json' ||
+        type == 'image/svg+xml';
+  }
+
+  /// Strips Domain/Secure, forces SameSite=Lax and Path=/ so the
+  /// cookie sticks to the loopback origin and is sent on every
+  /// `/__x/<host>/` path. Null for a cookie with no name=value.
+  static String? rewriteSetCookie(String value) {
+    final parts = value.split(';');
+    final first = parts.first.trim();
+    if (!first.contains('=')) return null;
+    final kept = <String>[first];
+    for (final part in parts.skip(1)) {
+      final attr = part.trim();
+      final name = attr.split('=').first.trim().toLowerCase();
+      if (name == 'domain' || name == 'secure' || name == 'samesite' || name == 'path' || name == 'partitioned') {
+        continue;
+      }
+      if (attr.isNotEmpty) kept.add(attr);
+    }
+    kept.add('Path=/');
+    kept.add('SameSite=Lax');
+    return kept.join('; ');
+  }
+
+  String rewriteLocation(String location, String currentHost) {
+    final uri = Uri.tryParse(location);
+    if (uri == null) return location;
+    if (uri.hasScheme) {
+      return isLoginProxyHost(uri.host) ? proxyUrl(location) : location;
+    }
+    if (location.startsWith('//')) {
+      final host = uri.host;
+      return isLoginProxyHost(host) ? proxyUrl('https:$location') : location;
+    }
+    if (location.startsWith('/')) return '$origin/__x/$currentHost$location';
+    return location;
+  }
+
+  static final _absoluteUrl = RegExp(
+    r'''(https?:)(\\?/\\?/)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)(?::[0-9]+)?(?=[/"'\\ )\]},;]|$)''',
+  );
+  static final _protocolRelative = RegExp(
+    r'''(?<![\w:/])(//)([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)(?=[/"' )\]},;])''',
+  );
+
+  /// Rewrites absolute URLs of allowed hosts in HTML/JS/CSS/JSON to
+  /// the loopback proxy, including `https:\/\/host` JSON-escaped ones.
+  String rewriteText(String text) {
+    var result = text.replaceAllMapped(_absoluteUrl, (match) {
+      final host = match.group(3)!;
+      if (!isLoginProxyHost(host)) return match.group(0)!;
+      final escaped = match.group(2)!.contains(r'\');
+      return escaped ? 'http:\\/\\/127.0.0.1:$port\\/__x\\/$host' : '$origin/__x/$host';
+    });
+    result = result.replaceAllMapped(_protocolRelative, (match) {
+      final host = match.group(2)!;
+      if (!isLoginProxyHost(host)) return match.group(0)!;
+      return '$origin/__x/$host';
+    });
+    return result;
+  }
+
+  String _injectRuntimeRewrite(String html) {
+    final script = '<script>${runtimeRewriteScript(origin)}</script>';
+    final head = RegExp(r'<head[^>]*>', caseSensitive: false).firstMatch(html);
+    if (head != null) return html.replaceRange(head.end, head.end, script);
+    return '$script$html';
+  }
+
+  /// Script injected into login HTML (and re-run on page finish) that
+  /// rewrites runtime requests the static rewrite cannot see: fetch,
+  /// XHR, sendBeacon, window.open, and DOM src/href/action attributes
+  /// added later (webpack chunks, captcha iframes).
+  static String runtimeRewriteScript(String origin) => '''
+(function(){
+if(window.__quaxLoginProxy)return;window.__quaxLoginProxy=true;
+var ORIGIN=${jsonEncode(origin)};
+var SUFFIXES=${jsonEncode(_allowedSuffixes)};
+function allowed(h){h=(h||'').toLowerCase();for(var i=0;i<SUFFIXES.length;i++){var s=SUFFIXES[i];if(h===s||h.endsWith('.'+s))return true;}return false;}
+function rewrite(u){
+  if(typeof u!=='string')return u;
+  try{
+    var url=new URL(u,location.href);
+    if((url.protocol==='https:'||url.protocol==='http:')&&allowed(url.hostname)){
+      return ORIGIN+'/__x/'+url.hostname+url.pathname+url.search+url.hash;
+    }
+  }catch(e){}
+  return u;
+}
+var origFetch=window.fetch;
+if(origFetch){window.fetch=function(input,init){
+  if(typeof input==='string'){input=rewrite(input);}
+  else if(input&&input.url){var r=rewrite(input.url);if(r!==input.url)input=new Request(r,input);}
+  return origFetch.call(this,input,init);
+};}
+var origOpen=XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open=function(method,url){arguments[1]=rewrite(url);return origOpen.apply(this,arguments);};
+if(navigator.sendBeacon){var origBeacon=navigator.sendBeacon.bind(navigator);
+  navigator.sendBeacon=function(url,data){return origBeacon(rewrite(url),data);};}
+var origWindowOpen=window.open;
+window.open=function(url){if(url)arguments[0]=rewrite(url);return origWindowOpen.apply(this,arguments);};
+function fixAttrs(root){
+  if(!root||root.nodeType!==1)return;
+  var els=[root].concat(Array.prototype.slice.call(root.querySelectorAll?root.querySelectorAll('[src],[href],[action]'):[]));
+  els.forEach(function(el){
+    ['src','href','action'].forEach(function(attr){
+      var v=el.getAttribute&&el.getAttribute(attr);
+      if(v){var r=rewrite(v);if(r!==v)el.setAttribute(attr,r);}
+    });
+  });
+}
+document.addEventListener('DOMContentLoaded',function(){fixAttrs(document.documentElement);});
+new MutationObserver(function(mutations){
+  mutations.forEach(function(m){
+    if(m.type==='attributes')fixAttrs(m.target);
+    m.addedNodes&&m.addedNodes.forEach(fixAttrs);
+  });
+}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href','action']});
+document.addEventListener('click',function(e){
+  var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+  if(!a)return;
+  var r=rewrite(a.href);
+  if(r!==a.href){e.preventDefault();location.href=r;}
+},true);
+if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){
+  navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister();});}).catch(function(){});
+}
+})();
+''';
+}

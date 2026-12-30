@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show HttpOverrides;
 
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
@@ -8,6 +9,7 @@ import 'package:quax/client/login_session.dart';
 import 'package:quax/client/accounts.dart';
 import 'package:quax/database/entities.dart';
 import 'package:quax/generated/l10n.dart';
+import 'package:quax/network/login_proxy.dart';
 import 'package:quax/subscriptions/_import.dart' show SubscriptionImportScreen;
 import 'package:quax/ui/confirm.dart';
 import 'package:quax/ui/errors.dart';
@@ -38,6 +40,13 @@ class _TwitterLoginWebviewState extends State<TwitterLoginWebview> {
   // page twice, the second time closing the screen under it too.
   bool _loggingIn = false;
 
+  /// Loopback forwarding proxy the login page loads through, so the
+  /// WebView never connects to x.com with plaintext SNI (which is
+  /// reset on SNI-filtering networks). Null in tests, which fake the
+  /// network with HttpOverrides and drive the page by URL changes.
+  EchLoginProxy? _proxy;
+  Timer? _loginPoll;
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +75,8 @@ class _TwitterLoginWebviewState extends State<TwitterLoginWebview> {
 
   @override
   void dispose() {
+    _loginPoll?.cancel();
+    unawaited(_proxy?.stop() ?? Future<void>.value());
     unawaited(forgetLoginSession(_webviewController));
     super.dispose();
   }
@@ -81,21 +92,85 @@ class _TwitterLoginWebviewState extends State<TwitterLoginWebview> {
       _log.warning('Could not set up the login page', error);
     }
     if (!mounted) return;
+    if (HttpOverrides.current == null) {
+      final proxy = EchLoginProxy();
+      try {
+        await proxy.start();
+      } catch (error, stackTrace) {
+        // Fail closed: loading x.com directly would be reset anyway,
+        // and must never become a silent plaintext fallback.
+        _log.severe('Could not start the login proxy', error, stackTrace);
+        await _webviewController.loadHtmlString(
+          '<meta name="viewport" content="width=device-width">'
+          '<p style="font-family:sans-serif;padding:24px">登录代理启动失败，请返回重试。</p>',
+        );
+        return;
+      }
+      _proxy = proxy;
+      // The SPA may set auth_token without ever reporting /home.
+      _loginPoll = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_pollLogin()));
+      await _webviewController.loadRequest(Uri.parse(proxy.loginUrl));
+      return;
+    }
     // Last, so that the page loads with the user agent and metadata of Chrome
     await _webviewController.loadRequest(Uri.https("x.com", "i/flow/login"));
   }
 
+  /// Logs in once the proxy has seen X set auth_token and the rest of
+  /// the session cookies are in the jar.
+  Future<void> _pollLogin() async {
+    final proxy = _proxy;
+    if (proxy == null || !proxy.sawAuthTokenCookie || _loggingIn || !_isOpen) return;
+    try {
+      final cookies = await _webviewCookieManager.getCookies(proxy.cookieUrl);
+      final names = cookies.map((cookie) => cookie.name).toSet();
+      if (names.containsAll({'auth_token', 'ct0', 'twid'})) await _logIn();
+    } catch (error) {
+      _log.warning('Could not read the login cookies yet', error);
+    }
+  }
+
   NavigationDelegate _navigationDelegate() => NavigationDelegate(
     // Lets "Sign in with Google" open its popup, which webview_flutter does not support
-    onPageStarted: (_) => _channel.invokeMethod<void>('enableWebViewPopups'),
+    onPageStarted: (url) {
+      unawaited(_channel.invokeMethod<void>('enableWebViewPopups'));
+      unawaited(_injectRuntimeRewrite());
+    },
+    onPageFinished: (_) => unawaited(_injectRuntimeRewrite()),
+    onNavigationRequest: (request) {
+      // A missed rewrite must not send the WebView to x.com directly.
+      final proxy = _proxy;
+      final uri = Uri.tryParse(request.url);
+      if (proxy != null && uri != null && uri.scheme == 'https' && isLoginProxyHost(uri.host)) {
+        unawaited(_webviewController.loadRequest(Uri.parse(proxy.proxyUrl(request.url))));
+        return NavigationDecision.prevent;
+      }
+      return NavigationDecision.navigate;
+    },
+    onWebResourceError: (error) =>
+        _log.warning('Login page resource failed: ${error.errorCode} ${error.description}'),
     onUrlChange: (change) async {
       if (_isHome(change.url)) await _logIn();
     },
   );
 
+  Future<void> _injectRuntimeRewrite() async {
+    final proxy = _proxy;
+    if (proxy == null) return;
+    try {
+      await _webviewController.runJavaScript(EchLoginProxy.runtimeRewriteScript(proxy.origin));
+    } catch (error) {
+      // The script is also injected into the HTML by the proxy itself
+      _log.warning('Could not inject the login rewrite script', error);
+    }
+  }
+
   bool _isHome(String? url) {
     final uri = Uri.tryParse(url ?? '');
-    return uri?.host == 'x.com' && uri?.path == '/home';
+    if (uri == null) return false;
+    if (uri.host == 'x.com') return uri.path == '/home';
+    // Through the proxy: /__x/x.com/home, or the SPA's own /home
+    return uri.host == '127.0.0.1' && (uri.path == '/home' || uri.path == '/__x/x.com/home');
   }
 
   /// Whether the user has not left the page, which stays mounted while it slides away.
@@ -107,7 +182,7 @@ class _TwitterLoginWebviewState extends State<TwitterLoginWebview> {
     _loggingIn = true;
     var retry = false;
     try {
-      final cookies = await _webviewCookieManager.getCookies("https://x.com/i/flow/login");
+      final cookies = await _webviewCookieManager.getCookies(_proxy?.cookieUrl ?? "https://x.com/i/flow/login");
       // X may pass by its home page before asking to log in
       if (cookies.any((cookie) => cookie.name == 'auth_token')) {
         final account = await accountOf(cookies);

@@ -17,6 +17,29 @@ final _log = Logger('ECH');
 /// local media proxy, which both ride on this client.
 final EchHttpClient echHttp = EchHttpClient();
 
+/// Same ECH client, but redirects are returned to the caller instead
+/// of followed. The login proxy needs this: the WebView must see the
+/// redirect (and its Set-Cookie headers) itself.
+final EchHttpClient echHttpNoRedirect = EchHttpClient(followRedirects: false);
+
+/// A response with its headers unmerged, so repeated headers such as
+/// Set-Cookie survive. [EchHttpClient.send] merges them into a map,
+/// which mangles cookie expiry dates.
+class EchRawResponse {
+  final int statusCode;
+  final List<MapEntry<String, String>> headers;
+  final Stream<List<int>> body;
+
+  const EchRawResponse(this.statusCode, this.headers, this.body);
+
+  String? header(String name) {
+    for (final header in headers) {
+      if (header.key.toLowerCase() == name) return header.value;
+    }
+    return null;
+  }
+}
+
 /// An [http.Client] backed by rhttp (Rust reqwest + rustls) with ECH.
 ///
 /// X publishes no `ech=` of its own, so [EchManager] falls back to the
@@ -37,15 +60,36 @@ final EchHttpClient echHttp = EchHttpClient();
 /// Non-HTTPS and loopback requests (the mock X server in tests) bypass
 /// rhttp and use the platform client directly.
 class EchHttpClient extends http.BaseClient {
+  EchHttpClient({this.followRedirects = true});
+
+  final bool followRedirects;
   final http.Client _plain = IOClient();
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final raw = await sendRaw(request);
+    final headers = <String, String>{};
+    for (final header in raw.headers) {
+      final key = header.key.toLowerCase();
+      headers[key] = headers.containsKey(key) ? '${headers[key]}, ${header.value}' : header.value;
+    }
+    return http.StreamedResponse(
+      raw.body,
+      raw.statusCode,
+      contentLength: int.tryParse(headers['content-length'] ?? ''),
+      request: request,
+      headers: headers,
+      isRedirect: raw.statusCode >= 300 && raw.statusCode < 400,
+    );
+  }
+
+  /// Like [send], but repeated response headers stay separate.
+  Future<EchRawResponse> sendRaw(http.BaseRequest request) async {
     final uri = request.url;
     if (uri.scheme != 'https' ||
         uri.host == 'localhost' ||
         uri.host == '127.0.0.1') {
-      return _plain.send(request);
+      return _rawOf(await _plain.send(request));
     }
     // Tests install HttpOverrides to fake image responses, or a zone
     // client via runWithClient; honour both instead of doing real ECH
@@ -53,10 +97,10 @@ class EchHttpClient extends http.BaseClient {
     // there, and no overrides are installed.
     final zoned = http.Client();
     if (zoned is! IOClient) {
-      return zoned.send(request);
+      return _rawOf(await zoned.send(request));
     }
     if (HttpOverrides.current != null) {
-      return IOClient().send(request);
+      return _rawOf(await IOClient().send(request));
     }
     final body = await request.finalize().toBytes();
     final headers = Map<String, String>.from(request.headers);
@@ -67,32 +111,21 @@ class EchHttpClient extends http.BaseClient {
         headers,
         body,
       );
-      return _toStreamedResponse(res, request);
+      return EchRawResponse(
+        res.statusCode,
+        [for (final entry in res.headers) MapEntry(entry.$1, entry.$2)],
+        res.body,
+      );
     } catch (e) {
       throw http.ClientException('ECH request failed: $e', uri);
     }
   }
 
-  http.StreamedResponse _toStreamedResponse(
-    rhttp.HttpStreamResponse res,
-    http.BaseRequest request,
-  ) {
-    final headers = <String, String>{};
-    for (final entry in res.headers) {
-      final key = entry.$1.toLowerCase();
-      headers[key] =
-          headers.containsKey(key) ? '${headers[key]}, ${entry.$2}' : entry.$2;
-    }
-    final length = int.tryParse(headers['content-length'] ?? '');
-    return http.StreamedResponse(
-      res.body,
-      res.statusCode,
-      contentLength: length,
-      request: request,
-      headers: headers,
-      isRedirect: res.statusCode >= 300 && res.statusCode < 400,
-    );
-  }
+  EchRawResponse _rawOf(http.StreamedResponse response) => EchRawResponse(
+        response.statusCode,
+        response.headers.entries.toList(),
+        response.stream,
+      );
 
   Future<rhttp.ClientSettings> _settingsFor(
     Uri uri, {
@@ -119,7 +152,9 @@ class EchHttpClient extends http.BaseClient {
     }
     return rhttp.ClientSettings(
       proxySettings: const rhttp.ProxySettings.noProxy(),
-      redirectSettings: const rhttp.RedirectSettings.limited(5),
+      redirectSettings: followRedirects
+          ? const rhttp.RedirectSettings.limited(5)
+          : const rhttp.RedirectSettings.none(),
       timeoutSettings: const rhttp.TimeoutSettings(
         connectTimeout: Duration(seconds: 15),
         keepAliveTimeout: Duration(seconds: 60),
