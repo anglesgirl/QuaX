@@ -56,7 +56,7 @@ class EchRawResponse {
 /// 2. On failure the cached config may have rotated: refresh it and
 ///    retry ECH once, then fail.
 ///
- and loopback requests (the mock X server in tests) bypass
+/// Non-HTTPS and loopback requests (the mock X server in tests) bypass
 /// rhttp and use the platform client directly.
 class EchHttpClient extends http.BaseClient {
   EchHttpClient({this.followRedirects = true});
