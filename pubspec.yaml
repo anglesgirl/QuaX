@@ -59,7 +59,7 @@ dependencies:
   rhttp:
     git:
       url: https://github.com/anglesgirl/rhttp
-      ref: 96ac958c48052a848370f1cf5b2832139c0851c1
+      ref: ca0832f0ca51fa7064a305c5f6954bf613bf9884
       path: rhttp
   clock: ^1.1.2
   dart_twitter_api: 0.6.0
