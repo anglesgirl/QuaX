@@ -106,6 +106,9 @@ class _FakeResponse extends Stream<List<int>> implements HttpClientResponse {
   String get reasonPhrase => 'OK';
 
   @override
+  List<RedirectInfo> get redirects => const [];
+
+  @override
   StreamSubscription<List<int>> listen(void Function(List<int> event)? onData,
           {Function? onError, void Function()? onDone, bool? cancelOnError}) =>
       Stream.value(_png).listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
