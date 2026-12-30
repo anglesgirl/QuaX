@@ -24,15 +24,17 @@ import 'package:logging/logging.dart';
 /// under its own name and under each target host, reusing the same 50-minute
 /// cache as a domain's own config; no separate cache exists.
 ///
-/// Connection IP selection (user decision 2026-12-30): Cloudflare hosts
-/// (x.com / twitter.com / hcaptcha.com) connect to wto.org's IPv4
-/// addresses instead of their own DNS answers, with the shared ECH
-/// config above: the outer SNI is the cover name, the inner SNI is the
-/// real host, and Cloudflare's edge routes by the inner SNI. Every
-/// other host (twimg.com is Fastly, arkose/castle are AWS, recaptcha
-/// is Google) keeps its own addresses, taken from DoH A records.
-/// IPv4 only everywhere: AAAA answers and system IPv6 results are
-/// never used, so a broken IPv6 path cannot stall the connection.
+/// Connection IP selection (user decision 2026-12-30): every host
+/// connects to wto.org's IPv4 addresses with the shared ECH config
+/// above: the outer SNI is the cover name, the inner SNI is the real
+/// host, and Cloudflare's edge routes by the inner SNI. The whole X
+/// family (x.com, twitter.com, twimg.com, pscp.tv, captcha hosts)
+/// is on Cloudflare, so no host is singled out and there is no
+/// fragmentation or plaintext fallback. IPv4 only everywhere: AAAA
+/// answers and system IPv6 results are never used, so a broken IPv6
+/// path cannot stall the connection. (The DoH bootstrap itself is
+/// the one exception: it must resolve before any of this exists,
+/// and uses system IPv4 lookup only.)
 ///
 /// Notes:
 /// - The DoH request itself never uses ECH (it is the bootstrap), and it
@@ -71,8 +73,6 @@ class EchManager {
   final Map<String, _CachedConfig> _cache = {};
   final Map<String, DateTime> _negativeCache = {};
   final Map<String, Future<Uint8List?>> _inflight = {};
-  final Map<String, _CachedIps> _aCache = {};
-  final Map<String, Future<List<String>>> _aInflight = {};
   _CachedIps? _wtoCache;
   Future<List<String>>? _wtoInflight;
 
@@ -83,48 +83,18 @@ class EchManager {
   /// endpoint fails to answer its A record.
   static const _wtoSeedIpv4 = ['104.18.41.190', '172.64.146.66'];
 
-  /// Cloudflare-hosted suffixes that connect via [_wtoHost]'s IPs and
-  /// may use the shared ECH config. Everything else is not on
-  /// Cloudflare's edge (twimg.com: Fastly; arkoselabs.com/castle.io/
-  /// pscp.tv: AWS; recaptcha.net: Google; prelude.dev: CloudFront),
-  /// so neither the WTO IPs nor the shared ECH config can serve it.
-  static const _wtoSuffixes = ['x.com', 'twitter.com', 'hcaptcha.com'];
+  /// Every host connects via [_wtoHost]'s IPs (see class doc).
+  static bool usesWtoIp(String host) => host.isNotEmpty;
 
-  static bool usesWtoIp(String host) {
-    final lower = host.toLowerCase();
-    return _wtoSuffixes.any(
-      (suffix) => lower == suffix || lower.endsWith('.$suffix'),
-    );
-  }
-
-  /// IPv4 addresses to connect to for [host]: wto.org's for
-  /// Cloudflare hosts, the host's own DoH A records otherwise.
+  /// IPv4 addresses to connect to for [host]: always wto.org's.
   /// Never returns IPv6 addresses.
   Future<List<String>> resolveIpv4(String host) async {
     host = host.toLowerCase();
-    if (usesWtoIp(host)) {
-      final ips = await wtoIpv4s();
-      // Warning (not info): the chosen IPs must survive in an
-      // exported log; info entries are evicted first.
-      _log.warning('WTO IPv4 for $host: ${ips.join(',')}');
-      return ips;
-    }
-    if (_publicDohEndpoints.any((e) => Uri.parse(e).host == host)) {
-      return _systemIpv4(host);
-    }
-    final cached = _aCache[host];
-    if (cached != null && !cached.expired) return cached.ips;
-    return _aInflight.putIfAbsent(host, () async {
-      try {
-        var ips = await _fetchA(host);
-        if (ips.isEmpty) ips = await _systemIpv4(host);
-        _log.info('IPv4 for $host: ${ips.join(',')}');
-        _aCache[host] = _CachedIps(ips, const Duration(minutes: 5));
-        return ips;
-      } finally {
-        _aInflight.remove(host);
-      }
-    });
+    final ips = await wtoIpv4s();
+    // Warning (not info): the chosen IPs must survive in an
+    // exported log; info entries are evicted first.
+    _log.warning('WTO IPv4 for $host: ${ips.join(',')}');
+    return ips;
   }
 
   /// wto.org's current IPv4 addresses from DoH A records, cached
@@ -256,18 +226,16 @@ class EchManager {
     _negativeCache.remove(host);
   }
 
-  /// Record that ECH for [host] failed deterministically (e.g. the server
-  /// presented a certificate that does not match the host: the edge could
-  /// not decrypt the inner SNI and answered with its own default cert).
-  /// Refreshing the config or retrying ECH cannot fix that, so remember
-  /// the host in the negative cache: for the next ~10 minutes it falls
-  /// straight back to fragmentation instead of retrying ECH on every
-  /// request. The shared config itself is left alone — it works fine
-  /// for hosts the edge actually serves.
+  /// Record that ECH for [host] failed deterministically (e.g. the
+  /// server presented a certificate that does not match the host).
+  /// There is no fragmentation/plaintext fallback, so this only
+  /// drops the cached config: the next attempt fetches a fresh one
+  /// (the shared config may have rotated) and retries ECH.
   void recordDeterministicFailure(String host) {
     host = host.toLowerCase();
     _cache.remove(host);
-    _negativeCache[host] = DateTime.now();
+    _negativeCache.remove(host);
+    _cache.remove(sharedSource);
   }
 
   Future<Uint8List?> _fetchEchConfig(String host) async {
@@ -296,18 +264,11 @@ class EchManager {
         await Future.delayed(const Duration(milliseconds: 700));
       }
     }
-    // No config of its own: fall back to the shared ECH config from the
-    // source domain (default cloudflare-ech.com), but only for
-    // Cloudflare hosts. A shared config only works when the target is
-    // served by the same edge that holds the shared key; for Fastly/
-    // AWS/Google hosts (twimg.com, arkose, recaptcha) the handshake
-    // can only fail deterministically, so skip straight to
-    // fragmentation instead of paying a doomed ECH attempt (and a
-    // 10-minute negative-cache cycle) on every login bundle.
-    if (usesWtoIp(host)) {
-      final shared = await _fetchSharedEchConfig(host);
-      if (shared != null) return shared;
-    }
+    // No config of its own: fall back to the shared ECH config
+    // from the source domain (default cloudflare-ech.com). Every
+    // host gets it — the whole X family is on Cloudflare.
+    final shared = await _fetchSharedEchConfig(host);
+    if (shared != null) return shared;
     _negativeCache[host] = DateTime.now();
     // Warning (not info): the 500-entry log cap evicts info entries first,
     // and a flood of image-response info lines would otherwise erase the

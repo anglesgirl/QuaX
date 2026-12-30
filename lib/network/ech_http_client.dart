@@ -42,28 +42,21 @@ class EchRawResponse {
 
 /// An [http.Client] backed by rhttp (Rust reqwest + rustls) with ECH.
 ///
-/// X publishes no `ech=` of its own, so [EchManager] falls back to the
-/// shared Cloudflare ECH config (cloudflare-ech.com): the outer SNI is
-/// the cover name, the real host stays in the encrypted inner
-/// ClientHello. Cloudflare hosts connect to wto.org's IPv4 addresses
-/// (see [EchManager.resolveIpv4]); every host is IPv4-only. When no
-/// ECH config is available, or ECH fails, the request falls back to
-/// TLS record fragmentation (100 bytes: a ClientHello is only a few
-/// hundred bytes, so 500-byte records would not cut it at all and the
-/// SNI would stay in one visible record — the Venera wnacg lesson),
-/// then to plain records if the
-/// server rejects fragmented handshakes. The IP selection is the same
-/// on every attempt: only the SNI visibility changes.
+/// Every host connects to wto.org's IPv4 addresses with the shared
+/// Cloudflare ECH config (cloudflare-ech.com): the outer SNI is the
+/// cover name, the real host stays in the encrypted inner
+/// ClientHello, and Cloudflare's edge routes by the inner SNI. The
+/// whole X family is on Cloudflare (user decision 2026-12-30), so
+/// there is no per-host classification, no TLS fragmentation and
+/// no plaintext fallback: if ECH cannot be established the request
+/// fails closed instead of leaking the SNI. IPv4 only.
 ///
 /// Retry chain (request bodies are buffered, so they can be replayed):
 /// 1. ECH attempt.
-/// 2. Certificate error / TLS alert: deterministic, record the host and
-///    fall back to fragmentation without retrying ECH.
-/// 3. Network error: the cached config may have rotated; refresh it and
-///    retry ECH once, then fall back to fragmentation.
-/// 4. Fragmented handshake rejected with a TLS alert: retry plain.
+/// 2. On failure the cached config may have rotated: refresh it and
+///    retry ECH once, then fail.
 ///
-/// Non-HTTPS and loopback requests (the mock X server in tests) bypass
+ and loopback requests (the mock X server in tests) bypass
 /// rhttp and use the platform client directly.
 class EchHttpClient extends http.BaseClient {
   EchHttpClient({this.followRedirects = true});
@@ -135,27 +128,17 @@ class EchHttpClient extends http.BaseClient {
 
   Future<rhttp.ClientSettings> _settingsFor(
     Uri uri, {
-    bool useEch = true,
     bool forceRefresh = false,
-    bool useFragmentation = true,
   }) async {
-    Uint8List? echConfig;
-    if (useEch) {
-      echConfig = await EchManager.instance.getEchConfig(
-        uri.host,
-        forceRefresh: forceRefresh,
-      );
-      if (echConfig != null) {
-        _log.info('ECH enabled for ${uri.host}');
-      }
+    final echConfig = await EchManager.instance.getEchConfig(
+      uri.host,
+      forceRefresh: forceRefresh,
+    );
+    if (echConfig == null || echConfig.isEmpty) {
+      // Fail closed: no fragmentation, no plaintext SNI.
+      throw StateError('No ECH config available for ${uri.host}');
     }
-    int? fragmentSize;
-    if (echConfig == null && useFragmentation) {
-      fragmentSize = 100;
-      _log.warning(
-        'No ECH config for ${uri.host}, using TLS fragmentation ($fragmentSize)',
-      );
-    }
+    _log.info('ECH enabled for ${uri.host}');
     return rhttp.ClientSettings(
       proxySettings: const rhttp.ProxySettings.noProxy(),
       redirectSettings: followRedirects
@@ -167,7 +150,7 @@ class EchHttpClient extends http.BaseClient {
         keepAlivePing: Duration(seconds: 30),
       ),
       throwOnStatusCode: false,
-      // IPv4 only, WTO IPs for Cloudflare hosts. The dynamic
+      // IPv4 only, WTO IPs for every host. The dynamic
       // resolver also covers redirect targets, which a static
       // per-host override would miss.
       dnsSettings: rhttp.DnsSettings.dynamic(
@@ -180,7 +163,6 @@ class EchHttpClient extends http.BaseClient {
         rootCertSource: rhttp.RootCertSource.webpki,
         verifyCertificates: true,
         echConfigList: echConfig,
-        maxFragmentSize: fragmentSize,
       ),
     );
   }
@@ -192,76 +174,21 @@ class EchHttpClient extends http.BaseClient {
     Uint8List body,
   ) async {
     final settings = await _settingsFor(uri);
-    final echUsed = settings.tlsSettings?.echConfigList?.isNotEmpty ?? false;
-    if (!echUsed) {
-      return _doWithNoFragRetry(method, uri, headers, body, settings);
-    }
     try {
       return await _do(method, uri, headers, body, settings);
     } catch (e) {
-      if (_isDeterministic(e)) {
-        _log.warning(
-          'ECH failed deterministically for ${uri.host}, '
-          'falling back to TLS fragmentation: $e',
-        );
-        EchManager.instance.recordDeterministicFailure(uri.host);
-        return _fragmentFallback(method, uri, headers, body);
-      }
       _log.warning(
         'Request failed with ECH for ${uri.host}, '
-        'refreshing config and retrying: $e',
+        'refreshing config and retrying once: $e',
       );
-      EchManager.instance.invalidate(uri.host);
+      if (_isDeterministic(e)) {
+        EchManager.instance.recordDeterministicFailure(uri.host);
+      } else {
+        EchManager.instance.invalidate(uri.host);
+      }
       final fresh = await _settingsFor(uri, forceRefresh: true);
-      try {
-        return await _do(method, uri, headers, body, fresh);
-      } catch (e2) {
-        if (_isDeterministic(e2)) {
-          EchManager.instance.recordDeterministicFailure(uri.host);
-        }
-        _log.warning(
-          'ECH retry failed for ${uri.host}, '
-          'falling back to TLS fragmentation: $e2',
-        );
-        return _fragmentFallback(method, uri, headers, body);
-      }
-    }
-  }
-
-  Future<rhttp.HttpStreamResponse> _fragmentFallback(
-    String method,
-    Uri uri,
-    Map<String, String> headers,
-    Uint8List body,
-  ) async {
-    final settings = await _settingsFor(uri, useEch: false);
-    return _doWithNoFragRetry(method, uri, headers, body, settings);
-  }
-
-  Future<rhttp.HttpStreamResponse> _doWithNoFragRetry(
-    String method,
-    Uri uri,
-    Map<String, String> headers,
-    Uint8List body,
-    rhttp.ClientSettings settings,
-  ) async {
-    try {
-      return await _do(method, uri, headers, body, settings);
-    } catch (e) {
-      final fragmented = (settings.tlsSettings?.maxFragmentSize ?? 0) > 0;
-      if (fragmented && _isTlsAlertError(e)) {
-        _log.warning(
-          'Fragmented handshake rejected for ${uri.host}, '
-          'retrying without fragmentation: $e',
-        );
-        final plain = await _settingsFor(
-          uri,
-          useEch: false,
-          useFragmentation: false,
-        );
-        return _do(method, uri, headers, body, plain);
-      }
-      rethrow;
+      // Second failure propagates: fail closed, never plaintext.
+      return _do(method, uri, headers, body, fresh);
     }
   }
 

@@ -14,7 +14,7 @@ final _log = Logger('ECH media proxy');
 /// ExoPlayer (via better_player_plus) fetches media with its own
 /// plaintext-SNI stack, so video.twimg.com would bypass ECH entirely.
 /// Instead the player is handed a 127.0.0.1 URL and this proxy fetches
-/// the real URL through [echHttp] (shared ECH, fragmentation fallback),
+/// the real URL through [echHttp] (shared ECH via WTO IPv4, no fallback),
 /// forwarding Range requests and streaming the body back.
 ///
 /// HLS playlists are buffered and rewritten so segment and variant

@@ -3,24 +3,28 @@ import 'package:quax/network/ech.dart';
 
 void main() {
   group('usesWtoIp', () {
-    test('Cloudflare hosts connect via wto.org IPs', () {
-      expect(EchManager.usesWtoIp('x.com'), isTrue);
-      expect(EchManager.usesWtoIp('api.x.com'), isTrue);
-      expect(EchManager.usesWtoIp('twitter.com'), isTrue);
-      expect(EchManager.usesWtoIp('hcaptcha.com'), isTrue);
-      expect(EchManager.usesWtoIp('newassets.hcaptcha.com'), isTrue);
-    });
-
-    test('non-Cloudflare hosts keep their own IPs', () {
-      // twimg.com is Fastly, arkose/castle AWS, recaptcha Google.
-      expect(EchManager.usesWtoIp('abs.twimg.com'), isFalse);
-      expect(EchManager.usesWtoIp('pbs.twimg.com'), isFalse);
-      expect(EchManager.usesWtoIp('video.twimg.com'), isFalse);
-      expect(EchManager.usesWtoIp('arkoselabs.com'), isFalse);
-      expect(EchManager.usesWtoIp('recaptcha.net'), isFalse);
-      expect(EchManager.usesWtoIp('castle.io'), isFalse);
-      expect(EchManager.usesWtoIp('x.com.evil.example.com'), isFalse);
-      expect(EchManager.usesWtoIp('notx.com'), isFalse);
+    test('every host connects via wto.org IPs', () {
+      // The whole X family is on Cloudflare: no per-host split,
+      // no fragmentation fallback for twimg/captcha hosts.
+      for (final host in [
+        'x.com',
+        'api.x.com',
+        'twitter.com',
+        'abs.twimg.com',
+        'pbs.twimg.com',
+        'video.twimg.com',
+        'arkoselabs.com',
+        'funcaptcha.com',
+        'hcaptcha.com',
+        'newassets.hcaptcha.com',
+        'recaptcha.net',
+        'castle.io',
+        'pscp.tv',
+        'prelude.dev',
+      ]) {
+        expect(EchManager.usesWtoIp(host), isTrue, reason: host);
+      }
+      expect(EchManager.usesWtoIp(''), isFalse);
     });
   });
 

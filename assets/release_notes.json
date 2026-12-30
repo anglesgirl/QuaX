@@ -1,8 +1,9 @@
 [
   {
-    "version": "5.0.4",
+    "version": "5.0.5",
     "notes": [
-      "TLS fragmentation fallback now cuts at 100 bytes instead of 500, so the SNI of non-Cloudflare hosts (twimg login bundles) is actually split; login resources retry once and the login page shows load progress and failed resources instead of a plain black page"
+      "Every host now connects via wto.org IPv4 with shared Cloudflare ECH; TLS fragmentation and plaintext fallback removed (the whole X family, including twimg and captcha hosts, is on Cloudflare)",
+      "Login page shows load progress and failed resources instead of a plain black page"
     ]
   },
   {
