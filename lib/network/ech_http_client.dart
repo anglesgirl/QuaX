@@ -138,7 +138,7 @@ class EchHttpClient extends http.BaseClient {
       // Fail closed: no fragmentation, no plaintext SNI.
       throw StateError('No ECH config available for ${uri.host}');
     }
-    _log.info('ECH enabled for ${uri.host}');
+    _log.warning('ECH enabled for ${uri.host}, config ${echConfig.length} bytes');
     return rhttp.ClientSettings(
       proxySettings: const rhttp.ProxySettings.noProxy(),
       redirectSettings: followRedirects
@@ -199,20 +199,35 @@ class EchHttpClient extends http.BaseClient {
     Uint8List body,
     rhttp.ClientSettings settings,
   ) async {
-    final res = await rhttp.Rhttp.request(
-      method: rhttp.HttpMethod(method),
-      url: uri.toString(),
-      settings: settings,
-      expectBody: rhttp.HttpExpectBody.stream,
-      body: body.isEmpty ? null : rhttp.HttpBody.bytes(body),
-      headers: rhttp.HttpHeaders.rawMap(
-        headers.map((k, v) => MapEntry(k, v.trim())),
-      ),
-    );
-    if (res is! rhttp.HttpStreamResponse) {
-      throw StateError('Invalid response type: ${res.runtimeType}');
+    final sw = Stopwatch()..start();
+    try {
+      final res = await rhttp.Rhttp.request(
+        method: rhttp.HttpMethod(method),
+        url: uri.toString(),
+        settings: settings,
+        expectBody: rhttp.HttpExpectBody.stream,
+        body: body.isEmpty ? null : rhttp.HttpBody.bytes(body),
+        headers: rhttp.HttpHeaders.rawMap(
+          headers.map((k, v) => MapEntry(k, v.trim())),
+        ),
+      );
+      if (res is! rhttp.HttpStreamResponse) {
+        throw StateError('Invalid response type: ${res.runtimeType}');
+      }
+      // Host+path only, never the query: enough to see which step of
+      // the timeline died, nothing credential-bearing.
+      _log.warning(
+        'ECH $method ${uri.host}${uri.path} -> HTTP ${res.statusCode} '
+        'in ${sw.elapsedMilliseconds}ms',
+      );
+      return res;
+    } catch (e) {
+      _log.warning(
+        'ECH $method ${uri.host}${uri.path} FAILED '
+        'in ${sw.elapsedMilliseconds}ms: $e',
+      );
+      rethrow;
     }
-    return res;
   }
 
   static bool _isDeterministic(Object e) =>

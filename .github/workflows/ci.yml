@@ -68,6 +68,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PATH: key.jks
+          DIAG_UPLOAD_KEY: ${{ secrets.DIAG_UPLOAD_KEY }}
 
       - name: Archive big APK
         if: github.event_name != 'pull_request'

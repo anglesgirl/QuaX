@@ -1,5 +1,11 @@
 [
   {
+    "version": "5.0.6",
+    "notes": [
+      "Diagnostic build: ECH handshake probe on launch and automatic sanitised log upload, to find why the timeline does not load"
+    ]
+  },
+  {
     "version": "5.0.5",
     "notes": [
       "Every host now connects via wto.org IPv4 with shared Cloudflare ECH; TLS fragmentation and plaintext fallback removed (the whole X family, including twimg and captcha hosts, is on Cloudflare)",

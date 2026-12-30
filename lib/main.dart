@@ -67,6 +67,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:app_links/app_links.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:quax/network/diag_log.dart';
 import 'package:quax/network/ech_http_client.dart';
 import 'package:quax/network/media_proxy.dart';
 import 'package:rhttp/rhttp.dart';
@@ -219,6 +220,7 @@ BackgroundRefreshModel _backgroundRefresh(
 }
 
 Future<void> main() async {
+  DiagLog.install();
   Logger.root.onRecord.listen((event) async {
     log(event.message, error: event.error, stackTrace: event.stackTrace);
   });
@@ -233,6 +235,7 @@ Future<void> main() async {
   // and the media proxy warmed up so first playback does not wait.
   await Rhttp.init();
   unawaited(EchMediaProxy.instance.warmUp());
+  unawaited(DiagLog.probeEch());
   registerMathFontLicense();
   useSkeletonsForImages();
 

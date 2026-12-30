@@ -324,6 +324,7 @@ class EchManager {
     String host,
     String type,
   ) async {
+    final sw = Stopwatch()..start();
     try {
       final res = await rhttp.Rhttp.requestText(
         method: rhttp.HttpMethod.get,
@@ -342,13 +343,27 @@ class EchManager {
           ),
         ),
       );
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) {
+        _log.warning(
+          'DoH $endpoint $host $type -> HTTP ${res.statusCode} '
+          'in ${sw.elapsedMilliseconds}ms',
+        );
+        return null;
+      }
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final status = data['Status'] as int?;
+      _log.warning(
+        'DoH $endpoint $host $type -> DNS status $status, '
+        '${(data['Answer'] as List?)?.length ?? 0} answers '
+        'in ${sw.elapsedMilliseconds}ms',
+      );
       if (status != null && status != 0 && status != 3) return null;
       return data;
     } catch (e) {
-      _log.info("DoH query failed ($endpoint, $host, $type): $e");
+      _log.warning(
+        'DoH query failed ($endpoint, $host, $type) '
+        'in ${sw.elapsedMilliseconds}ms: $e',
+      );
       return null;
     }
   }

@@ -35,17 +35,22 @@ target_platform() {
   esac
 }
 
+DIAG_DEFINE=()
+if [ -n "${DIAG_UPLOAD_KEY:-}" ]; then
+  DIAG_DEFINE=(--dart-define=DIAG_KEY="$DIAG_UPLOAD_KEY")
+fi
+
 build_abi() {
   local platform
   platform=$(target_platform "$1")
-  flutter build apk --release --no-tree-shake-icons --split-per-abi --target-platform="$platform"
+  flutter build apk --release --no-tree-shake-icons --split-per-abi --target-platform="$platform" "${DIAG_DEFINE[@]}"
   mv build/app/outputs/apk/release/*.apk "$RELEASE_DIR"
 }
 
 release() {
   mkdir -p "$RELEASE_DIR"
   if [ $# -eq 0 ]; then
-    flutter build apk --release --no-tree-shake-icons
+    flutter build apk --release --no-tree-shake-icons "${DIAG_DEFINE[@]}"
     mv build/app/outputs/apk/release/*.apk "$RELEASE_DIR"
     set -- x86_64 armeabi-v7a arm64-v8a
   fi
