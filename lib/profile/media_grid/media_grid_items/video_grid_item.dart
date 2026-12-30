@@ -1,5 +1,4 @@
 part of 'media_grid_item.dart';
-import 'package:quax/network/ech_image.dart';
 
 class VideoGridItem extends MediaGridItem {
   const VideoGridItem({
