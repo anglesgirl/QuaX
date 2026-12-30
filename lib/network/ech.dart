@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show InternetAddress, InternetAddressType;
 import 'dart:typed_data';
 
 import 'package:rhttp/rhttp.dart' as rhttp;
@@ -22,6 +23,16 @@ import 'package:logging/logging.dart';
 /// (see client.rs `build_custom_tls_config`). The shared config is cached
 /// under its own name and under each target host, reusing the same 50-minute
 /// cache as a domain's own config; no separate cache exists.
+///
+/// Connection IP selection (user decision 2026-12-30): Cloudflare hosts
+/// (x.com / twitter.com / hcaptcha.com) connect to wto.org's IPv4
+/// addresses instead of their own DNS answers, with the shared ECH
+/// config above: the outer SNI is the cover name, the inner SNI is the
+/// real host, and Cloudflare's edge routes by the inner SNI. Every
+/// other host (twimg.com is Fastly, arkose/castle are AWS, recaptcha
+/// is Google) keeps its own addresses, taken from DoH A records.
+/// IPv4 only everywhere: AAAA answers and system IPv6 results are
+/// never used, so a broken IPv6 path cannot stall the connection.
 ///
 /// Notes:
 /// - The DoH request itself never uses ECH (it is the bootstrap), and it
@@ -60,6 +71,139 @@ class EchManager {
   final Map<String, _CachedConfig> _cache = {};
   final Map<String, DateTime> _negativeCache = {};
   final Map<String, Future<Uint8List?>> _inflight = {};
+  final Map<String, _CachedIps> _aCache = {};
+  final Map<String, Future<List<String>>> _aInflight = {};
+  _CachedIps? _wtoCache;
+  Future<List<String>>? _wtoInflight;
+
+  /// Host whose IPv4 addresses Cloudflare hosts connect to.
+  static const _wtoHost = 'wto.org';
+
+  /// Last known wto.org IPv4 addresses, used only when every DoH
+  /// endpoint fails to answer its A record.
+  static const _wtoSeedIpv4 = ['104.18.41.190', '172.64.146.66'];
+
+  /// Cloudflare-hosted suffixes that connect via [_wtoHost]'s IPs and
+  /// may use the shared ECH config. Everything else is not on
+  /// Cloudflare's edge (twimg.com: Fastly; arkoselabs.com/castle.io/
+  /// pscp.tv: AWS; recaptcha.net: Google; prelude.dev: CloudFront),
+  /// so neither the WTO IPs nor the shared ECH config can serve it.
+  static const _wtoSuffixes = ['x.com', 'twitter.com', 'hcaptcha.com'];
+
+  static bool usesWtoIp(String host) {
+    final lower = host.toLowerCase();
+    return _wtoSuffixes.any(
+      (suffix) => lower == suffix || lower.endsWith('.$suffix'),
+    );
+  }
+
+  /// IPv4 addresses to connect to for [host]: wto.org's for
+  /// Cloudflare hosts, the host's own DoH A records otherwise.
+  /// Never returns IPv6 addresses.
+  Future<List<String>> resolveIpv4(String host) async {
+    host = host.toLowerCase();
+    if (usesWtoIp(host)) {
+      final ips = await wtoIpv4s();
+      // Warning (not info): the chosen IPs must survive in an
+      // exported log; info entries are evicted first.
+      _log.warning('WTO IPv4 for $host: ${ips.join(',')}');
+      return ips;
+    }
+    if (_publicDohEndpoints.any((e) => Uri.parse(e).host == host)) {
+      return _systemIpv4(host);
+    }
+    final cached = _aCache[host];
+    if (cached != null && !cached.expired) return cached.ips;
+    return _aInflight.putIfAbsent(host, () async {
+      try {
+        var ips = await _fetchA(host);
+        if (ips.isEmpty) ips = await _systemIpv4(host);
+        _log.info('IPv4 for $host: ${ips.join(',')}');
+        _aCache[host] = _CachedIps(ips, const Duration(minutes: 5));
+        return ips;
+      } finally {
+        _aInflight.remove(host);
+      }
+    });
+  }
+
+  /// wto.org's current IPv4 addresses from DoH A records, cached
+  /// 30 minutes; the seed addresses when DoH cannot answer.
+  Future<List<String>> wtoIpv4s() async {
+    final cached = _wtoCache;
+    if (cached != null && !cached.expired) return cached.ips;
+    return _wtoInflight ??= () async {
+      try {
+        final ips = await _fetchA(_wtoHost);
+        if (ips.isNotEmpty) {
+          _wtoCache = _CachedIps(ips, const Duration(minutes: 30));
+          return ips;
+        }
+        _log.warning('No DoH A record for $_wtoHost, using seed IPv4');
+        _wtoCache = _CachedIps(_wtoSeedIpv4, const Duration(minutes: 5));
+        return _wtoSeedIpv4;
+      } finally {
+        _wtoInflight = null;
+      }
+    }();
+  }
+
+  Future<List<String>> _fetchA(String host) async {
+    final endpoints = _dohEndpoints;
+    for (var i = 0; i < endpoints.length; i++) {
+      final data = await _dohJson(endpoints[i], host, 'A');
+      if (data != null) {
+        final ips = parseIpv4Answers(data);
+        if (ips.isNotEmpty) return ips;
+        // Answered normally with no A record; another resolver
+        // would say the same.
+        return const [];
+      }
+      if (i < endpoints.length - 1) {
+        await Future.delayed(const Duration(milliseconds: 700));
+      }
+    }
+    return const [];
+  }
+
+  Future<List<String>> _systemIpv4(String host) async {
+    try {
+      final addresses = await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.IPv4,
+      );
+      return [for (final address in addresses) address.address];
+    } catch (e) {
+      _log.warning('System IPv4 lookup failed for $host: $e');
+      return const [];
+    }
+  }
+
+  /// IPv4 addresses from a DoH JSON answer's A records (type 1),
+  /// deduplicated in answer order. CNAME/AAAA and malformed values
+  /// are dropped.
+  static List<String> parseIpv4Answers(Map<String, dynamic> data) {
+    final ips = <String>[];
+    final answers = data['Answer'] as List<dynamic>?;
+    if (answers == null) return ips;
+    for (final answer in answers) {
+      if (answer is! Map<String, dynamic>) continue;
+      if (answer['type'] != 1) continue;
+      final value = answer['data'] as String?;
+      if (value == null || !_isIpv4(value) || ips.contains(value)) continue;
+      ips.add(value);
+    }
+    return ips;
+  }
+
+  static bool _isIpv4(String value) {
+    final parts = value.split('.');
+    if (parts.length != 4) return false;
+    return parts.every((part) {
+      final octet = int.tryParse(part);
+      return octet != null && octet >= 0 && octet <= 255;
+    });
+  }
 
   /// Default shared ECH source: a benign Cloudflare domain that publishes
   /// `ech=`. Used when a target domain publishes no config of its own.
@@ -153,12 +297,17 @@ class EchManager {
       }
     }
     // No config of its own: fall back to the shared ECH config from the
-    // source domain (default cloudflare-ech.com). A shared config only
-    // works when the target is served by the same edge that holds the
-    // shared key (Cloudflare); otherwise the handshake fails and the
-    // retry chain falls back to fragmentation.
-    final shared = await _fetchSharedEchConfig(host);
-    if (shared != null) return shared;
+    // source domain (default cloudflare-ech.com), but only for
+    // Cloudflare hosts. A shared config only works when the target is
+    // served by the same edge that holds the shared key; for Fastly/
+    // AWS/Google hosts (twimg.com, arkose, recaptcha) the handshake
+    // can only fail deterministically, so skip straight to
+    // fragmentation instead of paying a doomed ECH attempt (and a
+    // 10-minute negative-cache cycle) on every login bundle.
+    if (usesWtoIp(host)) {
+      final shared = await _fetchSharedEchConfig(host);
+      if (shared != null) return shared;
+    }
     _negativeCache[host] = DateTime.now();
     // Warning (not info): the 500-entry log cap evicts info entries first,
     // and a flood of image-response info lines would otherwise erase the
@@ -205,16 +354,19 @@ class EchManager {
     return null;
   }
 
-  /// Query one DoH endpoint for the domain's HTTPS record and extract
-  /// the `ech=` parameter.
-  Future<({ _DohOutcome outcome, Uint8List? config })> _queryDoh(
+  /// One DoH JSON query; null when the endpoint did not answer
+  /// normally (network failure, non-200, bad JSON, resolver error).
+  /// The DoH connection itself is IPv4-only via system lookup, so it
+  /// cannot recurse into [resolveIpv4]'s DoH path.
+  Future<Map<String, dynamic>?> _dohJson(
     String endpoint,
     String host,
+    String type,
   ) async {
     try {
       final res = await rhttp.Rhttp.requestText(
         method: rhttp.HttpMethod.get,
-        url: '$endpoint?name=$host&type=HTTPS',
+        url: '$endpoint?name=$host&type=$type',
         headers: rhttp.HttpHeaders.rawMap({
           'Accept': 'application/dns-json',
         }),
@@ -224,37 +376,45 @@ class EchManager {
             connectTimeout: Duration(seconds: 5),
           ),
           throwOnStatusCode: false,
+          dnsSettings: rhttp.DnsSettings.dynamic(
+            resolver: (name) => _systemIpv4(name),
+          ),
         ),
       );
-      if (res.statusCode != 200) {
-        return (outcome: _DohOutcome.failed, config: null);
-      }
+      if (res.statusCode != 200) return null;
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final status = data['Status'] as int?;
-      // A resolver-side failure (SERVFAIL, REFUSED, ...) says nothing
-      // about the record; try the next endpoint. NOERROR (0) and
-      // NXDOMAIN (3) are definite: the record is absent (or the name
-      // does not exist at all, in which case ECH is moot anyway).
-      if (status != null && status != 0 && status != 3) {
-        return (outcome: _DohOutcome.failed, config: null);
-      }
-      final answers = data['Answer'] as List<dynamic>?;
-      if (answers != null) {
-        for (final answer in answers) {
-          final record = (answer as Map<String, dynamic>)['data'] as String?;
-          if (record == null) continue;
-          final ech = _extractEch(record);
-          if (ech != null) {
-            return (outcome: _DohOutcome.config, config: ech);
-          }
-        }
-      }
-      // Answered normally, no usable `ech=` in the record.
-      return (outcome: _DohOutcome.noConfig, config: null);
+      if (status != null && status != 0 && status != 3) return null;
+      return data;
     } catch (e) {
-      _log.info("DoH query failed ($endpoint, $host): $e");
+      _log.info("DoH query failed ($endpoint, $host, $type): $e");
+      return null;
+    }
+  }
+
+  /// Query one DoH endpoint for the domain's HTTPS record and extract
+  /// the `ech=` parameter.
+  Future<({ _DohOutcome outcome, Uint8List? config })> _queryDoh(
+    String endpoint,
+    String host,
+  ) async {
+    final data = await _dohJson(endpoint, host, 'HTTPS');
+    if (data == null) {
       return (outcome: _DohOutcome.failed, config: null);
     }
+    final answers = data['Answer'] as List<dynamic>?;
+    if (answers != null) {
+      for (final answer in answers) {
+        final record = (answer as Map<String, dynamic>)['data'] as String?;
+        if (record == null) continue;
+        final ech = _extractEch(record);
+        if (ech != null) {
+          return (outcome: _DohOutcome.config, config: ech);
+        }
+      }
+    }
+    // Answered normally, no usable `ech=` in the record.
+    return (outcome: _DohOutcome.noConfig, config: null);
   }
 
   /// Extract and base64-decode the `ech=` parameter from one HTTPS record
@@ -316,4 +476,14 @@ class _CachedConfig {
   final DateTime fetchedAt;
 
   _CachedConfig(this.bytes, this.fetchedAt);
+}
+
+class _CachedIps {
+  final List<String> ips;
+  final DateTime fetchedAt;
+  final Duration ttl;
+
+  _CachedIps(this.ips, this.ttl) : fetchedAt = DateTime.now();
+
+  bool get expired => DateTime.now().difference(fetchedAt) >= ttl;
 }

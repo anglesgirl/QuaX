@@ -45,9 +45,12 @@ class EchRawResponse {
 /// X publishes no `ech=` of its own, so [EchManager] falls back to the
 /// shared Cloudflare ECH config (cloudflare-ech.com): the outer SNI is
 /// the cover name, the real host stays in the encrypted inner
-/// ClientHello. When no ECH config is available, or ECH fails, the
-/// request falls back to TLS record fragmentation (500 bytes), then to
-/// plain records if the server rejects fragmented handshakes.
+/// ClientHello. Cloudflare hosts connect to wto.org's IPv4 addresses
+/// (see [EchManager.resolveIpv4]); every host is IPv4-only. When no
+/// ECH config is available, or ECH fails, the request falls back to
+/// TLS record fragmentation (500 bytes), then to plain records if the
+/// server rejects fragmented handshakes. The IP selection is the same
+/// on every attempt: only the SNI visibility changes.
 ///
 /// Retry chain (request bodies are buffered, so they can be replayed):
 /// 1. ECH attempt.
@@ -161,6 +164,12 @@ class EchHttpClient extends http.BaseClient {
         keepAlivePing: Duration(seconds: 30),
       ),
       throwOnStatusCode: false,
+      // IPv4 only, WTO IPs for Cloudflare hosts. The dynamic
+      // resolver also covers redirect targets, which a static
+      // per-host override would miss.
+      dnsSettings: rhttp.DnsSettings.dynamic(
+        resolver: EchManager.instance.resolveIpv4,
+      ),
       tlsSettings: rhttp.TlsSettings(
         // Bundled Mozilla roots only: the platform verifier's OCSP/CRL
         // check reports valid certificates as Revoked when the

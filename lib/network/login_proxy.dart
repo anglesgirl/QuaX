@@ -367,6 +367,25 @@ document.addEventListener('click',function(e){
 if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){
   navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister();});}).catch(function(){});
 }
+// Black-screen diagnosis: the login SPA paints a dark background
+// before its bundles run, so a failed bundle/API load looks like a
+// plain black page. If no text appears, say so on the page itself;
+// the banner removes itself once content renders.
+var waited=0;
+var timer=setInterval(function(){
+  waited+=3;
+  var text=(document.body&&document.body.innerText||'').trim();
+  var banner=document.getElementById('__quaxLoginBanner');
+  var own=banner?banner.textContent.length:0;
+  if(text.length>own+20){if(banner)banner.remove();clearInterval(timer);return;}
+  if(waited>=12&&!banner&&document.body){
+    banner=document.createElement('div');
+    banner.id='__quaxLoginBanner';
+    banner.textContent='登录页资源没加载出来（已等'+waited+'秒），请截图反馈。';
+    banner.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#b00020;color:#fff;padding:12px;font-size:15px;text-align:center;';
+    document.body.appendChild(banner);
+  }
+},3000);
 })();
 ''';
 }

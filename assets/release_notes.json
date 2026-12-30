@@ -1,5 +1,11 @@
 [
   {
+    "version": "5.0.3",
+    "notes": [
+      "Cloudflare hosts (x.com, twitter.com, hcaptcha.com) now connect via wto.org IPv4 addresses; all connections are IPv4-only, fixing the black login page on broken IPv6 / polluted DNS paths"
+    ]
+  },
+  {
     "version": "5.0.2",
     "notes": [
       "Login page now loads through a local ECH forwarding proxy, fixing ERR_CONNECTION_RESET on SNI-filtering networks"
