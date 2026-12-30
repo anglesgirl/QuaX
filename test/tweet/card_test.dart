@@ -19,6 +19,7 @@ import '../ui/fake_images.dart';
 import '../ui/pump_app.dart';
 import 'card_fixtures.dart';
 import 'pump_tweets.dart';
+import 'package:quax/network/ech_image.dart';
 
 /// The address and the name of each call the platform receives from the card: links opened, browser asked for.
 class _PlatformSpy {
@@ -54,7 +55,7 @@ Future<void> _pumpCard(WidgetTester tester, TweetWithCard tweet,
 List<String> thumbnails() => find
     .byType(ExtendedImage)
     .evaluate()
-    .map((element) => ((element.widget as ExtendedImage).image as ExtendedNetworkImageProvider).url)
+    .map((element) => ((element.widget as ExtendedImage).image as EchNetworkImageProvider).url)
     .toList();
 
 Finder grokQuestion(String question) => find.byWidgetPredicate(

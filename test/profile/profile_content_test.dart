@@ -19,6 +19,7 @@ import '../fixtures.dart';
 import '../tweet/pump_tweets.dart';
 import '../ui/fake_images.dart';
 import 'pump_profile.dart';
+import 'package:quax/network/ech_image.dart';
 
 const quaxTests2Id = '2095914123905118211';
 const osemkaId = '3864149734';
@@ -57,8 +58,8 @@ double spaceUnderTab(WidgetTester tester) =>
 
 Finder bannerOf(String userId) => find.byWidgetPredicate((widget) =>
     widget is ExtendedImage &&
-    widget.image is ExtendedNetworkImageProvider &&
-    (widget.image as ExtendedNetworkImageProvider).url.contains('profile_banners/$userId'));
+    widget.image is EchNetworkImageProvider &&
+    (widget.image as EchNetworkImageProvider).url.contains('profile_banners/$userId'));
 
 Finder headerText(Finder finder) => find.descendant(of: find.byType(FlexibleSpaceBar), matching: finder);
 

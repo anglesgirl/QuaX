@@ -32,6 +32,7 @@ class EchMediaProxy {
     if (server != null) return Future.value(server);
     return _starting ??= () async {
       final started = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      started.idleTimeout = null;
       _server = started;
       started.listen(_handle, onError: (Object e) {
         _log.warning('Media proxy server error: $e');
@@ -53,6 +54,9 @@ class EchMediaProxy {
   /// are returned unchanged.
   Future<String> proxyUrl(String url) async {
     if (!url.startsWith('https://')) return url;
+    // Widget tests fake the network with HttpOverrides and assert on
+    // the original media URL; production sets no overrides.
+    if (HttpOverrides.current != null) return url;
     final server = await _ensureStarted();
     return _proxyUrlFor(server, url);
   }

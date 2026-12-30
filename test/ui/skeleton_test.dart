@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -335,8 +337,16 @@ void main() {
 
   group('Images', () {
     final original = ExtendedImage.globalStateWidgetBuilder;
-    setUp(useSkeletonsForImages);
-    tearDown(() => ExtendedImage.globalStateWidgetBuilder = original);
+    setUp(() {
+      useSkeletonsForImages();
+      // The ECH image provider honours HttpOverrides; a request that
+      // never answers keeps the photo in its loading state.
+      HttpOverrides.global = _HangingHttpOverrides();
+    });
+    tearDown(() {
+      ExtendedImage.globalStateWidgetBuilder = original;
+      HttpOverrides.global = null;
+    });
 
     testWidgets('Should show a skeleton while a photo loads', (tester) async {
       await _pumpImage(tester, fullScreen: false);
@@ -388,4 +398,22 @@ void main() {
       expect(find.byType(ImageSkeleton), findsNothing, reason: 'A shape as big as the screen would be a nuisance');
     });
   });
+}
+
+
+/// Every request hangs forever, so images stay in their loading state.
+class _HangingHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _HangingHttpClient();
+}
+
+class _HangingHttpClient implements HttpClient {
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) => Completer<HttpClientRequest>().future;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
