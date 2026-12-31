@@ -1,5 +1,11 @@
 [
   {
+    "version": "5.0.10",
+    "notes": [
+      "Fix the black login page: the jf onboarding response is binary protobuf served as text/plain, and the login proxy was decoding and re-encoding it as UTF-8 text, corrupting it so the login form never rendered. Only HTML/CSS/JS/JSON/SVG are rewritten now; every other resource (images, jf, media) streams through byte-identical, still via wto.org IPv4 with shared ECH like x.com"
+    ]
+  },
+  {
     "version": "5.0.9",
     "notes": [
       "Login page now reports its own JS errors and render state to the diagnostic log when it stays black, and the runtime URL rewrite no longer touches anchor elements the X web app manages itself"

@@ -97,7 +97,7 @@ class DiagLog {
       request.headers.set('x-diag-key', _key);
       final body = jsonEncode({
         'app': 'quax-ech',
-        'version': '5.0.9',
+        'version': '5.0.10',
         'message': _lines.join('\n'),
       });
       request.write(body);

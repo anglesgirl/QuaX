@@ -278,9 +278,19 @@ class EchLoginProxy {
     await out.close();
   }
 
+  /// Only these types are decoded and URL-rewritten. Everything else
+  /// streams through byte-identical: jf.x.com onboarding answers
+  /// `text/plain` with a binary protobuf body, and decoding that as
+  /// UTF-8 (allowMalformed) and re-encoding corrupted it, so the SPA
+  /// mounted, fetched onboarding 200, then rendered a black page
+  /// forever (device 2026-12-31). Resource hosts (img/twimg/api/jf)
+  /// are all treated like x.com upstream: WTO IPv4 + shared ECH in
+  /// the ECH client; this proxy only maps their paths.
   static bool _isTextType(String contentType) {
     final type = contentType.split(';').first.trim().toLowerCase();
-    return type.startsWith('text/') ||
+    return type == 'text/html' ||
+        type == 'text/css' ||
+        type == 'text/javascript' ||
         type == 'application/javascript' ||
         type == 'application/x-javascript' ||
         type == 'application/json' ||

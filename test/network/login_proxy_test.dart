@@ -86,6 +86,13 @@ void main() {
                 ],
                 const Stream.empty(),
               );
+            case '/onboarding/web':
+              // jf.x.com answers text/plain with a binary protobuf.
+              return EchRawResponse(
+                200,
+                const [MapEntry('content-type', 'text/plain')],
+                Stream.value(const [0x0a, 0x1f, 0xff, 0xfe, 0x80, 0x00, 0x12, 0x03, 0x61, 0x62, 0x63]),
+              );
             default:
               return EchRawResponse(404, const [], const Stream.empty());
           }
@@ -179,6 +186,14 @@ void main() {
       expect(Uri.parse(proxy.loginUrl).path, '/i/flow/login');
       expect(proxy.proxyUrl('https://api.x.com/1.1/x.json'),
           '${proxy.origin}/__x/api.x.com/1.1/x.json');
+    });
+
+    test('passes binary text/plain (jf onboarding protobuf) through byte-identical', () async {
+      final response = await fetch('${proxy.origin}/__x/jf.x.com/onboarding/web?mode=login');
+      final bytes = await response.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      expect(response.statusCode, 200);
+      expect(bytes, const [0x0a, 0x1f, 0xff, 0xfe, 0x80, 0x00, 0x12, 0x03, 0x61, 0x62, 0x63]);
+      expect(sent.single.url.host, 'jf.x.com');
     });
 
     test('refuses a host outside the allowlist without sending', () async {
