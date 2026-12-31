@@ -157,15 +157,23 @@ class EchHttpClient extends http.BaseClient {
     Uri uri, {
     bool forceRefresh = false,
   }) async {
+    final direct = EchManager.isDirectThirdParty(uri.host);
     final echConfig = await EchManager.instance.getEchConfig(
       uri.host,
       forceRefresh: forceRefresh,
     );
-    if (echConfig == null || echConfig.isEmpty) {
-      // Fail closed: no fragmentation, no plaintext SNI.
+    if (!direct && (echConfig == null || echConfig.isEmpty)) {
+      // Fail closed: no fragmentation, no plaintext SNI for X hosts.
       throw StateError('No ECH config available for ${uri.host}');
     }
-    _log.warning('ECH enabled for ${uri.host}, config ${echConfig.length} bytes');
+    if (direct) {
+      // Non-Cloudflare third party (prelude/captcha): own IPs and
+      // plain TLS with its own SNI; WTO + shared ECH only earns a
+      // TLS alert there (device diag 2026-12-31).
+      _log.warning('Direct TLS for ${uri.host} (non-CF third party)');
+    } else {
+      _log.warning('ECH enabled for ${uri.host}, config ${echConfig!.length} bytes');
+    }
     return rhttp.ClientSettings(
       proxySettings: const rhttp.ProxySettings.noProxy(),
       redirectSettings: followRedirects

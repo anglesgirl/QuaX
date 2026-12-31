@@ -444,9 +444,64 @@ function diag(kind,msg){
     var line=kind+': '+String(msg).slice(0,500);
     if(diagQueue.indexOf(line)>=0)return;
     diagQueue.push(line);
-    if(navigator.sendBeacon)navigator.sendBeacon(ORIGIN+'/__quax_diag',line);
+    var sent=false;
+    if(navigator.sendBeacon)sent=navigator.sendBeacon(ORIGIN+'/__quax_diag',line);
+    if(!sent&&window.fetch)fetch(ORIGIN+'/__quax_diag',{method:'POST',body:line,keepalive:true}).catch(function(){});
   }catch(e){}
 }
+function describeEl(el){
+  if(!el||el.nodeType!==1)return String(el);
+  var r=el.getBoundingClientRect?el.getBoundingClientRect():{x:0,y:0,width:0,height:0};
+  var cs=window.getComputedStyle?getComputedStyle(el):{};
+  var src=el.getAttribute&&el.getAttribute('src');
+  return (el.tagName||'?').toLowerCase()
+    +(el.id?'#'+el.id:'')
+    +(el.className&&typeof el.className==='string'?'.'+el.className.split(' ').slice(0,3).join('.'):'')
+    +'['+Math.round(r.x)+','+Math.round(r.y)+' '+Math.round(r.width)+'x'+Math.round(r.height)+']'
+    +' op='+cs.opacity+' vis='+cs.visibility+' pe='+cs.pointerEvents+' z='+cs.zIndex
+    +(src?' src='+String(src).replace(location.origin,'').slice(0,80):'')
+    +((el.textContent||'').trim()?' text='+(el.textContent||'').trim().slice(0,30):'');
+}
+// Account-confirmation page rendered but phone field and
+// "use password" did not respond to taps (device 2026-12-31):
+// either an invisible full-screen layer (fingerprint iframe /
+// modal backdrop) is eating the touches, or the SPA left the
+// controls disabled while a fingerprint signal never completed.
+// Report every tap with what is actually on top at that point,
+// and stop invisible full-screen layers from intercepting.
+var tapCount=0;
+['pointerdown','click','focusin'].forEach(function(type){
+  document.addEventListener(type,function(e){
+    tapCount+=1;
+    if(tapCount>40)return;
+    var top=(e.clientX!=null&&document.elementFromPoint)
+      ?document.elementFromPoint(e.clientX,e.clientY):null;
+    diag('tap',type+' #'+tapCount+' target='+describeEl(e.target)
+      +(top&&top!==e.target?' top='+describeEl(top):'')
+      +' active='+describeEl(document.activeElement));
+  },true);
+});
+function scanOverlays(){
+  try{
+    var vw=window.innerWidth,vh=window.innerHeight;
+    var els=document.querySelectorAll('iframe,div');
+    for(var i=0;i<els.length;i++){
+      var el=els[i];
+      if(el.id==='__quaxLoginBanner')continue;
+      var root=document.getElementById('react-root');
+      if(root&&(el===root||el.contains(root)))continue;
+      var r=el.getBoundingClientRect();
+      if(r.width<vw*0.85||r.height<vh*0.85)continue;
+      var cs=getComputedStyle(el);
+      if(cs.pointerEvents==='none'||cs.display==='none')continue;
+      var invisible=parseFloat(cs.opacity)<0.05||cs.visibility==='hidden'
+        ||el.getAttribute('aria-hidden')==='true';
+      diag('overlay',describeEl(el)+(invisible?' -> pointer-events none':' (visible, left alone)'));
+      if(invisible)el.style.pointerEvents='none';
+    }
+  }catch(e){}
+}
+setInterval(scanOverlays,1000);
 window.addEventListener('error',function(e){
   if(e&&(e.message||e.filename))diag('jserror',(e.message||'')+' @ '+(e.filename||'')+':'+(e.lineno||''));
 },true);
@@ -466,10 +521,17 @@ var diagTimer=setInterval(function(){
   diagTicks+=1;
   var root=document.getElementById('react-root');
   var text=(document.body&&document.body.innerText||'').trim();
+  var inputs=Array.prototype.map.call(document.querySelectorAll('input'),function(el){
+    return (el.type||'text')+(el.disabled?':disabled':'')+(el.readOnly?':readonly':'')
+      +':len='+(el.value||'').length;
+  }).join(',');
+  var center=document.elementFromPoint
+    ?document.elementFromPoint(window.innerWidth/2,window.innerHeight/2):null;
   diag('dom','t='+diagTicks*5+'s path='+location.pathname+' ready='+document.readyState
     +' textLen='+text.length+' rootChildren='+(root?root.childElementCount:-1)
-    +' bodyChildren='+(document.body?document.body.childElementCount:-1));
-  if(text.length>40||diagTicks>=12)clearInterval(diagTimer);
+    +' bodyChildren='+(document.body?document.body.childElementCount:-1)
+    +' inputs=['+inputs+'] center='+describeEl(center));
+  if(diagTicks>=24)clearInterval(diagTimer);
 },5000);
 var failed=[];
 window.addEventListener('error',function(e){

@@ -1,5 +1,12 @@
 [
   {
+    "version": "5.0.11",
+    "notes": [
+      "Fix the account-confirmation step of login not responding to taps: invisible full-screen layers on the login page no longer intercept touches, and taps are reported to the diagnostic log with what is on top at that point",
+      "Third-party login fingerprint and captcha hosts that are not on Cloudflare (prelude, Arkose, Castle, reCAPTCHA) now connect to their own addresses instead of wto.org IPs with shared ECH, which only earned a TLS alert and left the login flow waiting on a fingerprint signal that could never complete. Every X-family host (x.com, twimg, images, API, media) is unchanged: wto.org IPv4 with shared ECH"
+    ]
+  },
+  {
     "version": "5.0.10",
     "notes": [
       "Fix the black login page: the jf onboarding response is binary protobuf served as text/plain, and the login proxy was decoding and re-encoding it as UTF-8 text, corrupting it so the login form never rendered. Only HTML/CSS/JS/JSON/SVG are rewritten now; every other resource (images, jf, media) streams through byte-identical, still via wto.org IPv4 with shared ECH like x.com"

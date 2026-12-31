@@ -3,28 +3,45 @@ import 'package:quax/network/ech.dart';
 
 void main() {
   group('usesWtoIp', () {
-    test('every host connects via wto.org IPs', () {
+    test('every X-family host connects via wto.org IPs', () {
       // The whole X family is on Cloudflare: no per-host split,
-      // no fragmentation fallback for twimg/captcha hosts.
+      // no fragmentation fallback for twimg/img hosts.
       for (final host in [
         'x.com',
         'api.x.com',
+        'jf.x.com',
         'twitter.com',
         'abs.twimg.com',
         'pbs.twimg.com',
         'video.twimg.com',
-        'arkoselabs.com',
-        'funcaptcha.com',
         'hcaptcha.com',
         'newassets.hcaptcha.com',
-        'recaptcha.net',
-        'castle.io',
         'pscp.tv',
-        'prelude.dev',
       ]) {
         expect(EchManager.usesWtoIp(host), isTrue, reason: host);
+        expect(EchManager.isDirectThirdParty(host), isFalse, reason: host);
       }
       expect(EchManager.usesWtoIp(''), isFalse);
+    });
+
+    test('non-Cloudflare third-party login hosts go direct', () {
+      // Device diag 2026-12-31: edge.prelude.dev via WTO IPs +
+      // shared ECH got a TLS handshake alert twice (not a
+      // Cloudflare host), and login stalled on the confirmation
+      // step. These are not X family; they get their own IPs.
+      for (final host in [
+        'edge.prelude.dev',
+        'prelude.dev',
+        'arkoselabs.com',
+        'client-api.arkoselabs.com',
+        'funcaptcha.com',
+        'recaptcha.net',
+        'www.recaptcha.net',
+        'castle.io',
+      ]) {
+        expect(EchManager.isDirectThirdParty(host), isTrue, reason: host);
+        expect(EchManager.usesWtoIp(host), isFalse, reason: host);
+      }
     });
   });
 

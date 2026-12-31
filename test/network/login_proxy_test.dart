@@ -125,6 +125,8 @@ void main() {
       expect(text, contains('https://example.com/x'), reason: 'other hosts are left alone');
       expect(text, contains(r'http:\/\/127.0.0.1:'), reason: 'JSON-escaped URLs are rewritten');
       expect(text, contains('__quaxLoginProxy'), reason: 'runtime rewrite is injected');
+      expect(text, contains('scanOverlays'), reason: 'invisible overlay guard is injected');
+      expect(text, contains("diag('tap'"), reason: 'tap diagnosis is injected');
       final cookies = response.headers['set-cookie']!;
       expect(cookies, hasLength(2));
       expect(cookies.join('\n'), isNot(contains('Domain=')));

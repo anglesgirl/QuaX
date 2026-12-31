@@ -24,17 +24,28 @@ import 'package:logging/logging.dart';
 /// under its own name and under each target host, reusing the same 50-minute
 /// cache as a domain's own config; no separate cache exists.
 ///
-/// Connection IP selection (user decision 2026-12-30): every host
-/// connects to wto.org's IPv4 addresses with the shared ECH config
+/// Connection IP selection (user decision 2026-12-30): every X-family
+/// host connects to wto.org's IPv4 addresses with the shared ECH config
 /// above: the outer SNI is the cover name, the inner SNI is the real
 /// host, and Cloudflare's edge routes by the inner SNI. The whole X
-/// family (x.com, twitter.com, twimg.com, pscp.tv, captcha hosts)
-/// is on Cloudflare, so no host is singled out and there is no
-/// fragmentation or plaintext fallback. IPv4 only everywhere: AAAA
-/// answers and system IPv6 results are never used, so a broken IPv6
-/// path cannot stall the connection. (The DoH bootstrap itself is
-/// the one exception: it must resolve before any of this exists,
-/// and uses system IPv4 lookup only.)
+/// family (x.com, twitter.com, twimg.com, pscp.tv, hcaptcha) is on
+/// Cloudflare, so no X host is singled out and there is no
+/// fragmentation or plaintext fallback for it. IPv4 only everywhere:
+/// AAAA answers and system IPv6 results are never used, so a broken
+/// IPv6 path cannot stall the connection. (The DoH bootstrap itself
+/// is one exception: it must resolve before any of this exists, and
+/// uses system IPv4 lookup only.)
+///
+/// The one carve-out is third-party login-fingerprint/captcha hosts
+/// that are not X family and not on Cloudflare (prelude.dev on AWS,
+/// arkoselabs/funcaptcha on AWS, castle.io, recaptcha.net on
+/// Google): WTO IPs + shared ECH can never work for them — the
+/// Cloudflare edge rejects the inner SNI with a TLS handshake alert
+/// (device diag 2026-12-31: edge.prelude.dev/v1/signals failed twice
+/// that way, and the login page then sat on the account-confirmation
+/// step with the phone field and "use password" unresponsive). Those
+/// hosts connect to their own DoH A records with plain TLS; their
+/// SNI is their own domain, never an X domain.
 ///
 /// Notes:
 /// - The DoH request itself never uses ECH (it is the bootstrap), and it
@@ -83,13 +94,47 @@ class EchManager {
   /// endpoint fails to answer its A record.
   static const _wtoSeedIpv4 = ['104.18.41.190', '172.64.146.66'];
 
-  /// Every host connects via [_wtoHost]'s IPs (see class doc).
-  static bool usesWtoIp(String host) => host.isNotEmpty;
+  /// Third-party login hosts that are not X family and not on
+  /// Cloudflare (see class doc): they get their own IPs and plain
+  /// TLS, because WTO IPs + shared ECH only ever earns a TLS alert
+  /// from the Cloudflare edge for a non-Cloudflare inner SNI.
+  static const _directThirdPartySuffixes = [
+    'prelude.dev',
+    'castle.io',
+    'arkoselabs.com',
+    'funcaptcha.com',
+    'recaptcha.net',
+  ];
 
-  /// IPv4 addresses to connect to for [host]: always wto.org's.
+  static bool isDirectThirdParty(String host) {
+    final lower = host.toLowerCase();
+    return _directThirdPartySuffixes.any(
+      (suffix) => lower == suffix || lower.endsWith('.$suffix'),
+    );
+  }
+
+  /// X-family hosts connect via [_wtoHost]'s IPs (see class doc).
+  static bool usesWtoIp(String host) =>
+      host.isNotEmpty && !isDirectThirdParty(host);
+
+  final Map<String, _CachedIps> _directCache = {};
+
+  /// IPv4 addresses to connect to for [host]: wto.org's, except
+  /// direct third-party hosts, which get their own DoH A records.
   /// Never returns IPv6 addresses.
   Future<List<String>> resolveIpv4(String host) async {
     host = host.toLowerCase();
+    if (isDirectThirdParty(host)) {
+      final cached = _directCache[host];
+      if (cached != null && !cached.expired) return cached.ips;
+      var ips = await _fetchA(host);
+      if (ips.isEmpty) ips = await _systemIpv4(host);
+      if (ips.isNotEmpty) {
+        _directCache[host] = _CachedIps(ips, const Duration(minutes: 5));
+      }
+      _log.warning('Direct IPv4 for $host: ${ips.join(',')}');
+      return ips;
+    }
     final ips = await wtoIpv4s();
     // Warning (not info): the chosen IPs must survive in an
     // exported log; info entries are evicted first.
@@ -193,6 +238,9 @@ class EchManager {
   Future<Uint8List?> getEchConfig(String host, {bool forceRefresh = false}) async {
     if (!enabled) return null;
     if (host.isEmpty) return null;
+    // Direct third-party hosts (prelude/captcha, not Cloudflare)
+    // must not get the shared config: see class doc.
+    if (isDirectThirdParty(host)) return null;
     host = host.toLowerCase();
     if (forceRefresh) {
       _cache.remove(host);
